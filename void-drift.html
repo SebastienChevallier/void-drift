@@ -171,16 +171,18 @@ const L3 = { aP: gl.getAttribLocation(P3, 'aP'), aN: gl.getAttribLocation(P3, 'a
 const U3 = n => gl.getUniformLocation(P3, n);
 const u3 = { VP: U3('uVP'), M: U3('uM'), Tint: U3('uTint'), L: U3('uL'), View: U3('uView'), Em: U3('uEm') };
 
-// --- programme ASCII ---
+// --- programme ASCII, en deux passes ---
+// 1) « cases » : une petite cible avec un texel par case de caractère. Moyenne des couleurs, contours (Sobel),
+//    glyphe, teinte et halo y sont calculés une seule fois par case, dans deux textures (rendu multiple).
+// 2) « glyphes » : plein écran ; chaque pixel lit sa case (texelFetch) et le masque du glyphe dans l'atlas.
+//    Le décalage de lignes du glitch revient à lire une autre case : rien à recalculer.
 const RAMP = ' .,:-=+*o#%@', EDGES = '|/-\\', GLYPHS = RAMP + EDGES;
-const PA = mkProg(`#version 300 es
-in vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }`,
-`#version 300 es
-precision highp float;
-uniform sampler2D uScene, uAtlas, uBg, uFx;
-uniform vec2 uRes, uCell; uniform vec3 uBH; uniform float uTime, uGlitch, uEdge, uGamma, uBloom, uMode, uScan, uRaw;
-out vec4 o;
-const float RN = ${RAMP.length}.0, NG = ${GLYPHS.length}.0;
+const QUAD_VS = `#version 300 es
+layout(location = 0) in vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }`;
+// échantillonnage des trois couches (fond dévié par un éventuel trou noir, scène 3D, effets)
+const GLSL_SAMPLE = `
+uniform sampler2D uScene, uBg, uFx;
+uniform vec2 uRes, uCell; uniform vec3 uBH;
 float lum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec3 S(vec2 p){
@@ -195,14 +197,16 @@ vec3 S(vec2 p){
     hole = smoothstep(uBH.z * 0.92, uBH.z * 1.06, r);
   }
   return mix(texture(uBg, ub).rgb * hole, s.rgb, s.a) + f.rgb * f.a;
-}
+}`;
+const PC = mkProg(QUAD_VS, `#version 300 es
+precision highp float;
+${GLSL_SAMPLE}
+uniform float uTime, uGlitch, uEdge, uGamma, uBloom, uMode;
+layout(location = 0) out vec4 oGlyph;   // rgb : couleur du glyphe, a : indice du glyphe / 255
+layout(location = 1) out vec4 oGlow;    // rgb : halo de la case
+const float RN = ${RAMP.length}.0;
 void main(){
-  vec2 frag = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
-  float row = floor(frag.y / uCell.y);
-  float gr = uGlitch * step(0.86, h21(vec2(row, floor(uTime * 24.0))));
-  float shift = gr * (h21(vec2(row * 1.7, floor(uTime * 31.0))) - 0.5) * 26.0 * uCell.x;
-  vec2 f = frag + vec2(shift, 0.0);
-  vec2 cell = floor(f / uCell), base = cell * uCell, c0 = base + uCell * 0.5;
+  vec2 cell = floor(gl_FragCoord.xy), base = cell * uCell, c0 = base + uCell * 0.5;
   vec3 col = (S(base + uCell * vec2(.25, .25)) + S(base + uCell * vec2(.75, .25)) +
               S(base + uCell * vec2(.25, .75)) + S(base + uCell * vec2(.75, .75))) * 0.25;
   float L = lum(col);
@@ -222,19 +226,42 @@ void main(){
   else if (uMode > 2.5) tint = vec3(0.92);
   float bright = clamp(0.3 + L * 1.7, 0.0, 1.0);
   if (L < 0.02 && h21(cell + floor(uTime * 7.0)) > 0.9986) { g = 1.0; tint = vec3(0.35, 0.5, 0.55); bright = 0.45; }
-  vec2 inC = fract(f / uCell);
-  float m = texture(uAtlas, vec2((g + inC.x) / NG, inC.y)).r;
-  vec3 outc = tint * bright * m + (uMode > 0.5 ? tint * L : col) * uBloom;
-  if (uGlitch > 0.0 && h21(cell * 1.31 + floor(uTime * 40.0)) > 1.0 - uGlitch * 0.06)
-    outc = mix(vec3(1.0, 0.0, 0.9), vec3(0.0, 1.0, 1.0), h21(cell)) * m;
-  outc *= 1.0 - uScan + uScan * sin(frag.y * 3.14159);
-  o = vec4(uRaw > 0.5 ? S(frag) : outc, 1.0);
+  vec3 glyph = tint * bright, glow = (uMode > 0.5 ? tint * L : col) * uBloom;
+  if (uGlitch > 0.0 && h21(cell * 1.31 + floor(uTime * 40.0)) > 1.0 - uGlitch * 0.06) { glyph = mix(vec3(1.0, 0.0, 0.9), vec3(0.0, 1.0, 1.0), h21(cell)); glow = vec3(0.0); }
+  oGlyph = vec4(glyph, g / 255.0);
+  oGlow = vec4(glow, 1.0);
 }`);
-const UA = n => gl.getUniformLocation(PA, n);
+const PA = mkProg(QUAD_VS, `#version 300 es
+precision highp float;
+${GLSL_SAMPLE}
+uniform sampler2D uAtlas, uCellA, uCellB;
+uniform float uTime, uGlitch, uScan, uRaw;
+out vec4 o;
+const float NG = ${GLYPHS.length}.0;
+void main(){
+  vec2 frag = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  if (uRaw > 0.5) { o = vec4(S(frag), 1.0); return; }
+  float row = floor(frag.y / uCell.y);
+  float gr = uGlitch * step(0.86, h21(vec2(row, floor(uTime * 24.0))));
+  float shift = gr * (h21(vec2(row * 1.7, floor(uTime * 31.0))) - 0.5) * 26.0 * uCell.x;
+  vec2 f = frag + vec2(shift, 0.0);
+  ivec2 ci = clamp(ivec2(floor(f / uCell)), ivec2(0), textureSize(uCellA, 0) - 1);
+  vec4 A = texelFetch(uCellA, ci, 0);
+  vec3 B = texelFetch(uCellB, ci, 0).rgb;
+  vec2 inC = fract(f / uCell);
+  float m = texture(uAtlas, vec2((floor(A.a * 255.0 + 0.5) + inC.x) / NG, inC.y)).r;
+  vec3 outc = A.rgb * m + B;
+  outc *= 1.0 - uScan + uScan * sin(frag.y * 3.14159);
+  o = vec4(outc, 1.0);
+}`);
+// emplacements des uniformes, lus une fois
+const uniforms = prog => new Proxy({}, { get: (c, n) => n in c ? c[n] : (c[n] = gl.getUniformLocation(prog, n)) });
+const UC = uniforms(PC), UAs = uniforms(PA);
+const UA = n => UAs[n];
 const vaoQ = gl.createVertexArray(); gl.bindVertexArray(vaoQ);
 gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
 gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-{ const a = gl.getAttribLocation(PA, 'p'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0); }
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);   // « p » est à l'emplacement 0 dans les deux programmes
 gl.bindVertexArray(null);
 
 function texParams(mip) {
@@ -263,9 +290,30 @@ const fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
 gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
 gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, rb);
 gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+// cible de la passe « cases » : deux textures (glyphe, halo), un texel par case, redimensionnées à la demande
+const cellTex = [gl.createTexture(), gl.createTexture()], fboCells = gl.createFramebuffer();
+let cellCols = 0, cellRows = 0;
+for (const [k, tx] of cellTex.entries()) {
+  gl.activeTexture(gl.TEXTURE4 + k); gl.bindTexture(gl.TEXTURE_2D, tx);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+}
+function ensureCells(cw, ch) {
+  const cols = Math.ceil(W / cw), rows = Math.ceil(H / ch);
+  if (cols === cellCols && rows === cellRows) return;
+  cellCols = cols; cellRows = rows;
+  for (const [k, tx] of cellTex.entries()) { gl.activeTexture(gl.TEXTURE4 + k); gl.bindTexture(gl.TEXTURE_2D, tx); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, cols, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fboCells);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, cellTex[0], 0);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, cellTex[1], 0);
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+gl.useProgram(PC);
+gl.uniform1i(UC.uScene, 0); gl.uniform1i(UC.uBg, 2); gl.uniform1i(UC.uFx, 3);
 gl.useProgram(PA);
 gl.uniform1i(UA('uScene'), 0); gl.uniform1i(UA('uAtlas'), 1); gl.uniform1i(UA('uBg'), 2); gl.uniform1i(UA('uFx'), 3);
-gl.uniform2f(UA('uRes'), W, H);
+gl.uniform1i(UA('uCellA'), 4); gl.uniform1i(UA('uCellB'), 5);
 // Redimensionner la fenêtre agrandit le champ de vision, sans changer le zoom.
 function resizeView() {
   if (!IS_DESK) return;
@@ -277,7 +325,6 @@ function resizeView() {
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fboTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, W, H);
-  gl.useProgram(PA); gl.uniform2f(UA('uRes'), W, H);
 }
 function updateCam() {
   if (!IS_DESK) return;
@@ -1220,18 +1267,27 @@ function draw3D() {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 function renderAscii() {
-  gl.viewport(0, 0, W, H); gl.useProgram(PA);
   gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, bgTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bg);
   gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, fxTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, fx);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fboTex);
-  const cs = CELLS[S.cell], f = S.fx;
-  gl.uniform2f(UA('uCell'), cs[0] * DPR, cs[1] * DPR);
-  gl.uniform1f(UA('uTime'), t); gl.uniform1f(UA('uGlitch'), Math.min(1, glitch * 2 * FXOPT.glitch.v[f.glitch]));
-  gl.uniform1f(UA('uEdge'), FXOPT.edge.v[f.edge]); gl.uniform1f(UA('uGamma'), FXOPT.gamma.v[f.gamma]);
-  gl.uniform1f(UA('uBloom'), FXOPT.bloom.v[f.bloom]); gl.uniform1f(UA('uMode'), f.mode); gl.uniform1f(UA('uScan'), FXOPT.scan.v[f.scan]);
-  gl.uniform1f(UA('uRaw'), RAW ? 1 : 0);
-  gl.uniform3fv(UA('uBH'), lensUniform());
-  gl.bindVertexArray(vaoQ); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindVertexArray(null);
+  const cs = CELLS[S.cell], f = S.fx, cw = cs[0] * DPR, ch = cs[1] * DPR, bh = lensUniform();
+  const gli = Math.min(1, glitch * 2 * FXOPT.glitch.v[f.glitch]);
+  gl.bindVertexArray(vaoQ);
+  // passe 1 : une case = un texel
+  ensureCells(cw, ch);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fboCells); gl.viewport(0, 0, cellCols, cellRows); gl.useProgram(PC);
+  gl.uniform2f(UC.uRes, W, H); gl.uniform2f(UC.uCell, cw, ch); gl.uniform3fv(UC.uBH, bh);
+  gl.uniform1f(UC.uTime, t); gl.uniform1f(UC.uGlitch, gli);
+  gl.uniform1f(UC.uEdge, FXOPT.edge.v[f.edge]); gl.uniform1f(UC.uGamma, FXOPT.gamma.v[f.gamma]);
+  gl.uniform1f(UC.uBloom, FXOPT.bloom.v[f.bloom]); gl.uniform1f(UC.uMode, f.mode);
+  if (!RAW) gl.drawArrays(gl.TRIANGLES, 0, 3);
+  // passe 2 : glyphes à l'écran
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.useProgram(PA);
+  gl.uniform2f(UA('uRes'), W, H); gl.uniform2f(UA('uCell'), cw, ch); gl.uniform3fv(UA('uBH'), bh);
+  gl.uniform1f(UA('uTime'), t); gl.uniform1f(UA('uGlitch'), gli);
+  gl.uniform1f(UA('uScan'), FXOPT.scan.v[f.scan]); gl.uniform1f(UA('uRaw'), RAW ? 1 : 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindVertexArray(null);
 }
 
 // ---------- Affectation automatique des postes vacants ----------
