@@ -1,0 +1,154 @@
+// VOID//DRIFT - le bureau est l'espace de jeu, chaque fenêtre est une caméra.
+// - Fenêtre « vaisseau » : fait tourner la partie ; la déplacer déplace le vaisseau.
+// - Fenêtres « caméra » : d'autres vues sur le même espace (icône de la zone de notification
+//   ou onglet NAV > Nouvelle caméra).
+// Les fenêtres vivent au niveau du bureau : juste au-dessus du fond d'écran, sous les applications.
+const { app, BrowserWindow, Tray, Menu, screen, nativeImage } = require('electron');
+const path = require('path');
+const fs = require('fs');
+
+const GAME = path.join(__dirname, '..', 'void-drift.html');
+const LAYOUT = () => path.join(app.getPath('userData'), 'layout.json');
+const BAR = 19;
+let ship = null, plan = null, tray = null;
+const views = new Set();
+
+// La partie continue même quand une application recouvre entièrement la fenêtre.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+
+// ---------- Niveau bureau (API Windows via koffi) ----------
+let toDesk = () => {};
+if (process.platform === 'win32') {
+  try {
+    const koffi = require('koffi');
+    const u = koffi.load('user32.dll');
+    const FindWindowW = u.func('intptr __stdcall FindWindowW(str16 cls, str16 name)');
+    const GetWindow = u.func('intptr __stdcall GetWindow(intptr h, uint cmd)');
+    const GetClassNameW = u.func('int __stdcall GetClassNameW(intptr h, void *buf, int n)');
+    const SetWindowPos = u.func('bool __stdcall SetWindowPos(intptr h, intptr after, int x, int y, int cx, int cy, uint flags)');
+    const GW_HWNDPREV = 3, SWP = 0x0001 | 0x0002 | 0x0010; // NOSIZE | NOMOVE | NOACTIVATE
+    const cls = h => { const b = Buffer.alloc(512); const n = GetClassNameW(h, b, 256); return b.toString('utf16le', 0, n * 2); };
+    const hwndOf = w => Number(w.getNativeWindowHandle().readBigUInt64LE());
+    toDesk = w => {
+      if (!w || w.isDestroyed()) return;
+      const me = hwndOf(w);
+      // le fond d'écran est la fenêtre Progman, parfois surmontée de calques WorkerW
+      let bottom = FindWindowW('Progman', null);
+      if (!bottom) return;
+      let above = GetWindow(bottom, GW_HWNDPREV);
+      while (above && cls(above) === 'WorkerW') { bottom = above; above = GetWindow(bottom, GW_HWNDPREV); }
+      if (!above || above === me) return;
+      // SetWindowPos place la fenêtre juste SOUS « after » : donc juste au-dessus du fond d'écran
+      SetWindowPos(me, above, 0, 0, 0, 0, SWP);
+    };
+  } catch (e) { console.error('Niveau bureau indisponible :', e.message); }
+}
+
+// ---------- Disposition sauvegardée ----------
+function defaults() {
+  const wa = screen.getPrimaryDisplay().workArea;
+  return { ship: { x: wa.x + wa.width - 448, y: wa.y + 8, width: 440, height: 260 + BAR },
+    plan: { x: Math.max(wa.x, wa.x + wa.width - 448 - 916), y: wa.y + 8, width: 900, height: 470 }, views: [] };
+}
+function loadLayout() { try { return JSON.parse(fs.readFileSync(LAYOUT(), 'utf8')); } catch { return defaults(); } }
+const layoutNow = () => ({ ship: ship.getBounds(), plan: plan && !plan.isDestroyed() ? plan.getBounds() : null, views: [...views].filter(w => !w.isDestroyed()).map(w => w.getBounds()) });
+let saveTimer;
+function saveLayout() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    if (!ship || ship.isDestroyed()) return;
+    try { fs.writeFileSync(LAYOUT(), JSON.stringify(layoutNow())); } catch {}
+  }, 400);
+}
+
+// ---------- Fenêtres ----------
+function makeWindow(kind, bounds) {
+  const w = new BrowserWindow({
+    ...bounds, minWidth: 200, minHeight: 120, frame: false, resizable: true, skipTaskbar: true,
+    maximizable: false, fullscreenable: false, backgroundColor: '#000000', show: false,
+    title: kind === 'ship' ? 'VOID//DRIFT' : kind === 'plan' ? 'VOID//DRIFT · plan' : 'VOID//DRIFT · caméra',
+    webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+  });
+  w.loadFile(GAME, kind === 'ship' ? {} : { query: { [kind]: '1' } });
+  w.once('ready-to-show', () => { w.showInactive(); toDesk(w); });
+  // cliquer sur une fenêtre la ramène devant : on la renvoie aussitôt au niveau du bureau
+  w.on('focus', () => setTimeout(() => toDesk(w), 30));
+  w.on('moved', () => { toDesk(w); saveLayout(); });
+  w.on('resized', () => { toDesk(w); saveLayout(); });
+  w.webContents.setWindowOpenHandler(({ frameName }) => { frameName === 'plan' ? openPlan() : newView(); return { action: 'deny' }; });
+  if (kind === 'plan') {
+    plan = w;
+    w.on('closed', () => { plan = null; saveLayout(); });
+  } else if (kind === 'view') {
+    views.add(w);
+    w.on('closed', () => { views.delete(w); saveLayout(); });
+  } else {
+    w.on('close', () => { try { fs.writeFileSync(LAYOUT(), JSON.stringify(layoutNow())); } catch {} });
+    w.on('closed', () => app.quit());
+  }
+  return w;
+}
+function newView() {
+  const b = ship.getBounds(), wa = screen.getDisplayMatching(b).workArea;
+  const width = 360, height = 240;
+  // à gauche de la fenêtre du vaisseau, ou en dessous si ça déborde
+  let x = b.x - width - 16, y = b.y;
+  if (x < wa.x) { x = b.x; y = b.y + b.height + 16; }
+  makeWindow('view', { x, y, width, height });
+  saveLayout();
+}
+// fenêtre « Plan du vaisseau » : une seule, à gauche de la fenêtre du vaisseau
+function openPlan(bounds) {
+  if (plan && !plan.isDestroyed()) { plan.showInactive(); toDesk(plan); return; }
+  const b = ship.getBounds(), wa = screen.getDisplayMatching(b).workArea;
+  const width = 900, height = 470;
+  makeWindow('plan', bounds || { x: Math.max(wa.x, b.x - width - 16), y: b.y, width, height });
+  saveLayout();
+}
+function resetLayout() {
+  ship.setBounds(defaults().ship);
+  [...views].forEach(w => w.close());
+  if (plan && !plan.isDestroyed()) plan.close();
+  saveLayout();
+}
+
+// ---------- Zone de notification ----------
+function icon() {
+  const s = 16, buf = Buffer.alloc(s * s * 4);
+  for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+    const i = (y * s + x) * 4, edge = x < 2 || y < 2 || x > 13 || y > 13, core = x > 5 && x < 10 && y > 5 && y < 10;
+    buf[i] = core ? 0xff : 0x88; buf[i + 1] = edge || core ? 0xff : 0x10; buf[i + 2] = edge || core ? 0xee : 0x10; buf[i + 3] = 0xff;
+  }
+  return nativeImage.createFromBitmap(buf, { width: s, height: s });
+}
+
+app.whenReady().then(() => {
+  const L = loadLayout();
+  ship = makeWindow('ship', L.ship);
+  for (const b of L.views || []) makeWindow('view', b);
+  if (L.plan) openPlan(L.plan);
+
+  tray = new Tray(icon());
+  tray.setToolTip('VOID//DRIFT');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Plan du vaisseau', click: () => openPlan() },
+    { label: 'Nouvelle caméra', click: newView },
+    { label: 'Réinitialiser les fenêtres', click: resetLayout },
+    { type: 'separator' },
+    { label: 'Quitter', click: () => app.quit() },
+  ]));
+
+  // débogage : VD_EVAL=<js> exécuté dans la fenêtre du vaisseau, puis VD_SHOT=<dossier> capture chaque fenêtre
+  if (process.env.VD_SHOT) setTimeout(async () => {
+    if (process.env.VD_EVAL) console.log('EVAL', await ship.webContents.executeJavaScript(process.env.VD_EVAL));
+    await new Promise(r => setTimeout(r, +(process.env.VD_WAIT || 0)));
+    if (process.env.VD_EVAL2) console.log('EVAL2', await ship.webContents.executeJavaScript(process.env.VD_EVAL2));
+    const all = [ship, ...(plan ? [plan] : []), ...views];
+    for (const [i, w] of all.entries()) {
+      const img = await w.webContents.capturePage();
+      fs.writeFileSync(path.join(process.env.VD_SHOT, `win${i}.png`), img.toPNG());
+      console.log('SHOT', i, JSON.stringify(w.getBounds()));
+    }
+  }, 5000);
+});
+app.on('window-all-closed', () => app.quit());

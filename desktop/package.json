@@ -1,0 +1,15 @@
+{
+  "name": "void-drift",
+  "version": "1.0.0",
+  "description": "VOID//DRIFT - idle ASCII : le bureau est l espace de jeu, chaque fenetre est une camera",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^39.0.0"
+  },
+  "dependencies": {
+    "koffi": "^3.5.0"
+  }
+}

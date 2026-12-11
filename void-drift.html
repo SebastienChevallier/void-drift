@@ -1,0 +1,1731 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>VOID//DRIFT — prototype</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden}
+  body{background:linear-gradient(135deg,#2b4a6f 0%,#6d5a8a 45%,#c98a6b 100%);font-family:Consolas,"Courier New",monospace}
+  #desk{position:fixed;left:24px;top:24px;display:grid;gap:22px;color:#fff;font:12px "Segoe UI",sans-serif;text-align:center}
+  #desk div{width:64px}#desk i{display:block;width:40px;height:40px;margin:0 auto 4px;border-radius:6px;background:#ffffff40}
+  #note{position:fixed;left:24px;bottom:20px;color:#ffffffb0;font:13px "Segoe UI",sans-serif}
+
+  #ov{position:fixed;top:8px;right:8px;width:440px;background:#000;color:#8fe;box-shadow:0 0 0 1px #0f81,0 0 30px 6px #000a;user-select:none;font-size:11px}
+  #bar{display:flex;align-items:center;gap:8px;height:18px;padding:0 6px;border-bottom:1px solid #0f82;white-space:nowrap}
+  #bar.alert{animation:al .5s steps(2) infinite}
+  @keyframes al{50%{background:#400}}
+  #bar .r{display:flex;gap:6px;flex:1;min-width:0;overflow:hidden}#bar .t{flex-shrink:0}
+  .ore{color:#fc6}.scr{color:#aab}.o2{color:#6cf}.hul{color:#7f7}.wav{color:#586}.sec{color:#c7c}
+  #bar .t{color:#5a8;padding:0 4px;cursor:pointer;border:1px solid transparent}
+  #bar .t:hover{border-color:#8fe6}#bar .t.on{background:#8fe;color:#000}
+  #view{position:relative;width:440px;height:260px;cursor:crosshair}
+  #gl{display:block;width:440px;height:260px}
+  /* mode bureau : la fenêtre entière est la vue, redimensionnable */
+  body.desk{background:#000}
+  .desk #desk,.desk #note{display:none}
+  .desk #ov{inset:0;width:auto;box-shadow:inset 0 0 0 1px #0f83}
+  .desk #view{width:100%;height:calc(100vh - 19px)}
+  .desk #gl{width:100%;height:100%}
+  .desk #res{-webkit-app-region:drag;cursor:move}
+  #drop{position:absolute;top:0;right:0;width:290px;max-height:220px;overflow:auto;background:#000e;border:1px solid #8fe5;border-top:0;padding:5px 7px;display:none;z-index:2;cursor:default}
+  #drop.open{display:block}
+  #drop::-webkit-scrollbar{width:3px}#drop::-webkit-scrollbar-thumb{background:#0f84}
+  #drop h4{margin:0 0 3px;font-weight:normal;color:#fff;font-size:11px}
+  .row{display:flex;align-items:center;gap:6px;line-height:18px;flex-wrap:wrap}
+  .row .n{width:44px}.row .hp{flex:1;white-space:pre;font-size:9px}
+  .btn{border:1px solid #8fe6;padding:0 5px;cursor:pointer;line-height:15px;display:inline-block;white-space:pre}
+  .btn:hover{background:#8fe;color:#000}.btn.off{opacity:.35;pointer-events:none}.btn.sel{background:#8fe3}
+  .dim{color:#576;font-size:10px}
+  #tip{position:absolute;pointer-events:none;color:#fff;background:#000c;border:1px solid #fff4;padding:0 4px;font-size:10px;display:none;white-space:nowrap;z-index:1}
+  #bar .t.ev{color:#fc6;animation:al 1s steps(2) infinite}
+  /* fenêtre « Plan du vaisseau » : ASCII net, sans shader */
+  #plan{display:none;position:fixed;inset:0;background:#000;color:#8fe;font:11px Consolas,"Courier New",monospace;flex-direction:column;user-select:none;box-shadow:inset 0 0 0 1px #0f83}
+  body.plan{background:#000}.plan #ov,.plan #desk,.plan #note{display:none}.plan #plan{display:flex}
+  #pbar{height:18px;display:flex;align-items:center;gap:9px;padding:0 6px;border-bottom:1px solid #0f82;white-space:nowrap;-webkit-app-region:drag}
+  #pbar .t{-webkit-app-region:no-drag;color:#5a8;padding:0 4px;cursor:pointer;border:1px solid transparent}#pbar .t:hover{border-color:#8fe6}
+  #pmain{flex:1;display:flex;min-height:0}
+  #pleft{flex:1;display:flex;flex-direction:column;min-width:0;padding:4px 6px;gap:4px}
+  #phead{color:#fff}#phead .dim{margin-left:8px}
+  #pev{border:1px solid #fc6;padding:4px 6px;display:none}#pev h4{margin:0 0 2px;color:#fc6;font-weight:normal}
+  #schemBox{flex:1;min-height:0;position:relative}#schem{position:absolute;left:0;top:0}
+  #pside{width:290px;border-left:1px solid #0f82;display:flex;flex-direction:column;min-height:0}
+  #ptabs{display:flex;flex-wrap:wrap;gap:2px;padding:3px;border-bottom:1px solid #0f82}
+  #ptabs .t{color:#5a8;padding:0 4px;cursor:pointer;border:1px solid transparent}#ptabs .t:hover{border-color:#8fe6}#ptabs .t.on{background:#8fe;color:#000}
+  #ppanel{flex:1;overflow:auto;padding:5px 7px}#ppanel h4{margin:4px 0 3px;font-weight:normal;color:#fff;font-size:11px}
+  #ppanel::-webkit-scrollbar{width:3px}#ppanel::-webkit-scrollbar-thumb{background:#0f84}
+  .plan .row .n{width:60px}.jl{color:#9ab;font-size:10px;line-height:14px}.jl b{color:#576;font-weight:normal}
+  #toast{position:absolute;left:5px;bottom:3px;color:#cfe;font-size:10px;text-shadow:0 0 3px #000,0 0 3px #000;transition:opacity .8s;pointer-events:none;opacity:0;max-width:430px}
+</style>
+</head>
+<body>
+<div id="desk"><div><i></i>Documents</div><div><i></i>Projets</div><div><i></i>Corbeille</div></div>
+<div id="note">Simulation du bureau. Le jeu est la surcouche en haut à droite.</div>
+
+<div id="ov">
+  <div id="bar"><div class="r" id="res"></div><span class="t" data-tab="crew">EQP</span><span class="t" data-tab="mod">VSX</span><span class="t" data-tab="nav">NAV</span><span class="t" data-tab="fx">FX</span></div>
+  <div id="view">
+    <canvas id="gl"></canvas>
+    <div id="drop"></div><div id="tip"></div><div id="toast"></div>
+  </div>
+</div>
+
+<script>
+// =====================================================================
+//  VOID//DRIFT
+//  1) Fond (nébuleuse, étoiles) et effets (tirs, lasers, flammes) : canvas 2D.
+//  2) Vaisseaux, salles, équipage, ennemis, astéroïdes : petit moteur 3D WebGL,
+//     caméra orthographique isométrique 3/4, éclairage directionnel + liseré.
+//  3) Shader ASCII : compose les trois couches puis convertit chaque case
+//     en glyphe (luminance + contours Sobel orientés), couleur, halo, glitch.
+// =====================================================================
+// Mode bureau (Electron) : le bureau entier est le monde, chaque fenêtre est une caméra posée dessus.
+// La fenêtre « ship » fait tourner la simulation ; les fenêtres « view » reçoivent l'état et le dessinent.
+const IS_DESK = /Electron/.test(navigator.userAgent);
+const QS = new URLSearchParams(location.search);
+const ROLE = QS.has('plan') ? 'plan' : QS.has('view') ? 'view' : 'ship';
+if (IS_DESK) document.body.classList.add(ROLE === 'plan' ? 'plan' : 'desk');
+let VW = 440, VH = 260; const TAU = Math.PI * 2;
+const DPR = Math.min(2, window.devicePixelRatio || 1);
+let W = VW * DPR, H = VH * DPR;
+let camX = 0, camY = 0;   // coin haut-gauche de la vue, en pixels du bureau
+const CELLS = [[2, 4], [3, 5], [4, 6], [5, 8]];
+const FXOPT = {
+  edge:   { label: 'Contours',  n: ['forts', 'normaux', 'discrets', 'aucun'], v: [0.35, 0.6, 1.0, 99] },
+  gamma:  { label: 'Densité',   n: ['dense', 'normale', 'légère'],            v: [0.55, 0.75, 1.0] },
+  bloom:  { label: 'Halo',      n: ['aucun', 'léger', 'fort'],                v: [0.0, 0.18, 0.45] },
+  scan:   { label: 'Balayage',  n: ['aucun', 'léger', 'fort'],                v: [0.0, 0.1, 0.3] },
+  glitch: { label: 'Glitch',    n: ['aucun', 'normal', 'fort'],               v: [0, 1, 2.5] },
+  mode:   { label: 'Palette',   n: ['couleur', 'phosphore', 'ambre', 'mono'], v: [0, 1, 2, 3] },
+};
+
+// ---------- Canvas 2D : fond et effets ----------
+const bg = document.createElement('canvas'); bg.width = W; bg.height = H; const b2 = bg.getContext('2d');
+const fx = document.createElement('canvas'); fx.width = W; fx.height = H; const f2 = fx.getContext('2d');
+
+// ---------- WebGL ----------
+const glc = document.getElementById('gl'); glc.width = W; glc.height = H;
+const gl = glc.getContext('webgl2', { antialias: false });
+function mkShader(type, src) {
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function mkProg(vs, fs) {
+  const p = gl.createProgram(); gl.attachShader(p, mkShader(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mkShader(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p;
+}
+
+// --- programme 3D ---
+const P3 = mkProg(`#version 300 es
+in vec3 aP, aN, aC; in float aE;
+uniform mat4 uVP, uM;
+out vec3 vN, vC; out float vE;
+void main(){ vN = mat3(uM) * aN; vC = aC; vE = aE; gl_Position = uVP * uM * vec4(aP, 1.0); }`,
+`#version 300 es
+precision highp float;
+in vec3 vN, vC; in float vE;
+uniform vec3 uTint, uL, uView; uniform float uEm;
+out vec4 o;
+void main(){
+  vec3 n = normalize(vN);
+  float d = max(dot(n, uL), 0.0);
+  float rim = pow(1.0 - abs(dot(n, uView)), 3.0);
+  vec3 c = vC * uTint;
+  vec3 lit = c * (0.2 + 0.95 * d) + rim * 0.22 * vec3(0.6, 0.75, 1.0);
+  o = vec4(mix(lit, c * 1.5, clamp(vE + uEm, 0.0, 1.0)), 1.0);
+}`);
+const L3 = { aP: gl.getAttribLocation(P3, 'aP'), aN: gl.getAttribLocation(P3, 'aN'), aC: gl.getAttribLocation(P3, 'aC'), aE: gl.getAttribLocation(P3, 'aE') };
+const U3 = n => gl.getUniformLocation(P3, n);
+const u3 = { VP: U3('uVP'), M: U3('uM'), Tint: U3('uTint'), L: U3('uL'), View: U3('uView'), Em: U3('uEm') };
+
+// --- programme ASCII ---
+const RAMP = ' .,:-=+*o#%@', EDGES = '|/-\\', GLYPHS = RAMP + EDGES;
+const PA = mkProg(`#version 300 es
+in vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }`,
+`#version 300 es
+precision highp float;
+uniform sampler2D uScene, uAtlas, uBg, uFx;
+uniform vec2 uRes, uCell; uniform float uTime, uGlitch, uEdge, uGamma, uBloom, uMode, uScan, uRaw;
+out vec4 o;
+const float RN = ${RAMP.length}.0, NG = ${GLYPHS.length}.0;
+float lum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
+float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec3 S(vec2 p){
+  vec2 uv = p / uRes;
+  vec4 s = texture(uScene, vec2(uv.x, 1.0 - uv.y));
+  vec4 f = texture(uFx, uv);
+  return mix(texture(uBg, uv).rgb, s.rgb, s.a) + f.rgb * f.a;
+}
+void main(){
+  vec2 frag = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  float row = floor(frag.y / uCell.y);
+  float gr = uGlitch * step(0.86, h21(vec2(row, floor(uTime * 24.0))));
+  float shift = gr * (h21(vec2(row * 1.7, floor(uTime * 31.0))) - 0.5) * 26.0 * uCell.x;
+  vec2 f = frag + vec2(shift, 0.0);
+  vec2 cell = floor(f / uCell), base = cell * uCell, c0 = base + uCell * 0.5;
+  vec3 col = (S(base + uCell * vec2(.25, .25)) + S(base + uCell * vec2(.75, .25)) +
+              S(base + uCell * vec2(.25, .75)) + S(base + uCell * vec2(.75, .75))) * 0.25;
+  float L = lum(col);
+  float l00 = lum(S(c0 + uCell * vec2(-1, -1))), l10 = lum(S(c0 + uCell * vec2(0, -1))), l20 = lum(S(c0 + uCell * vec2(1, -1)));
+  float l01 = lum(S(c0 + uCell * vec2(-1, 0))),                                        l21 = lum(S(c0 + uCell * vec2(1, 0)));
+  float l02 = lum(S(c0 + uCell * vec2(-1, 1))), l12 = lum(S(c0 + uCell * vec2(0, 1))),  l22 = lum(S(c0 + uCell * vec2(1, 1)));
+  float gx = (l20 + 2.0 * l21 + l22) - (l00 + 2.0 * l01 + l02);
+  float gy = (l02 + 2.0 * l12 + l22) - (l00 + 2.0 * l10 + l20);
+  float g;
+  if (length(vec2(gx, gy)) > uEdge && L > 0.05) {
+    float a = mod(atan(gy, gx) + 3.14159265, 3.14159265);
+    g = RN + mod(floor(a / 0.7853982 + 0.5), 4.0);
+  } else g = floor(clamp(pow(L, uGamma) * 1.1, 0.0, 0.999) * RN);
+  vec3 tint = col / max(max(col.r, max(col.g, col.b)), 1e-3);
+  if (uMode > 0.5 && uMode < 1.5) tint = vec3(0.35, 1.0, 0.55);
+  else if (uMode > 1.5 && uMode < 2.5) tint = vec3(1.0, 0.7, 0.25);
+  else if (uMode > 2.5) tint = vec3(0.92);
+  float bright = clamp(0.3 + L * 1.7, 0.0, 1.0);
+  if (L < 0.02 && h21(cell + floor(uTime * 7.0)) > 0.9986) { g = 1.0; tint = vec3(0.35, 0.5, 0.55); bright = 0.45; }
+  vec2 inC = fract(f / uCell);
+  float m = texture(uAtlas, vec2((g + inC.x) / NG, inC.y)).r;
+  vec3 outc = tint * bright * m + (uMode > 0.5 ? tint * L : col) * uBloom;
+  if (uGlitch > 0.0 && h21(cell * 1.31 + floor(uTime * 40.0)) > 1.0 - uGlitch * 0.06)
+    outc = mix(vec3(1.0, 0.0, 0.9), vec3(0.0, 1.0, 1.0), h21(cell)) * m;
+  outc *= 1.0 - uScan + uScan * sin(frag.y * 3.14159);
+  o = vec4(uRaw > 0.5 ? S(frag) : outc, 1.0);
+}`);
+const UA = n => gl.getUniformLocation(PA, n);
+const vaoQ = gl.createVertexArray(); gl.bindVertexArray(vaoQ);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+{ const a = gl.getAttribLocation(PA, 'p'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0); }
+gl.bindVertexArray(null);
+
+function texParams(mip) {
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+}
+function mkTex(unit, src, mip) {
+  const tx = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tx);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+  if (mip) gl.generateMipmap(gl.TEXTURE_2D);
+  texParams(mip); return tx;
+}
+// atlas de glyphes
+const atlas = document.createElement('canvas'); atlas.width = 30 * GLYPHS.length; atlas.height = 50;
+{ const a = atlas.getContext('2d'); a.fillStyle = '#000'; a.fillRect(0, 0, atlas.width, 50);
+  a.fillStyle = '#fff'; a.font = 'bold 44px Consolas, monospace'; a.textAlign = 'center'; a.textBaseline = 'middle';
+  [...GLYPHS].forEach((ch, i) => a.fillText(ch, i * 30 + 15, 27)); }
+// rendu 3D hors écran
+const fboTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fboTex);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); texParams(false);
+mkTex(1, atlas, true);
+const bgTex = mkTex(2, bg, false), fxTex = mkTex(3, fx, false);
+const rb = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, W, H);
+const fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
+gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, rb);
+gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+gl.useProgram(PA);
+gl.uniform1i(UA('uScene'), 0); gl.uniform1i(UA('uAtlas'), 1); gl.uniform1i(UA('uBg'), 2); gl.uniform1i(UA('uFx'), 3);
+gl.uniform2f(UA('uRes'), W, H);
+// Redimensionner la fenêtre agrandit le champ de vision, sans changer le zoom.
+function resizeView() {
+  if (!IS_DESK) return;
+  const v = document.getElementById('view');
+  const nw = Math.max(120, v.clientWidth), nh = Math.max(60, v.clientHeight);
+  if (nw === VW && nh === VH) return;
+  VW = nw; VH = nh; W = Math.round(VW * DPR); H = Math.round(VH * DPR);
+  bg.width = fx.width = glc.width = W; bg.height = fx.height = glc.height = H;
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fboTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, W, H);
+  gl.useProgram(PA); gl.uniform2f(UA('uRes'), W, H);
+}
+function updateCam() {
+  if (!IS_DESK) return;
+  const r = document.getElementById('view').getBoundingClientRect();
+  camX = window.screenX + r.left; camY = window.screenY + r.top;
+}
+
+// ---------- Géométrie ----------
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const mulv = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const nrm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const hex = h => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
+let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+function Geo() { return { d: [] }; }
+function tri(g, a, b, c, col, e, hint) {
+  let n = nrm(cross(sub(b, a), sub(c, a)));
+  if (hint && dot(n, hint) < 0) n = [-n[0], -n[1], -n[2]];
+  for (const p of [a, b, c]) g.d.push(p[0], p[1], p[2], n[0], n[1], n[2], col[0], col[1], col[2], e);
+}
+function quad(g, a, b, c, d, col, e, hint) { tri(g, a, b, c, col, e, hint); tri(g, a, c, d, col, e, hint); }
+function box(g, cx, cy, cz, sx, sy, sz, col, e = 0, ry = 0) {
+  const hx = sx / 2, hy = sy / 2, hz = sz / 2, c = Math.cos(ry), s = Math.sin(ry);
+  const P = (x, y, z) => [cx + x * c + z * s, cy + y, cz - x * s + z * c];
+  const v = [P(-hx, -hy, -hz), P(hx, -hy, -hz), P(hx, hy, -hz), P(-hx, hy, -hz), P(-hx, -hy, hz), P(hx, -hy, hz), P(hx, hy, hz), P(-hx, hy, hz)];
+  for (const f of [[0, 1, 2, 3], [5, 4, 7, 6], [4, 0, 3, 7], [1, 5, 6, 2], [3, 2, 6, 7], [4, 5, 1, 0]]) {
+    const fc = mulv(add(add(v[f[0]], v[f[1]]), add(v[f[2]], v[f[3]])), 0.25);
+    quad(g, v[f[0]], v[f[1]], v[f[2]], v[f[3]], col, e, sub(fc, [cx, cy, cz]));
+  }
+}
+function cylX(g, x0, x1, cy, cz, r0, r1, col, e = 0, seg = 16, ys = 1) {
+  const R = (x, r, a) => [x, cy + Math.sin(a) * r * ys, cz + Math.cos(a) * r];
+  for (let i = 0; i < seg; i++) {
+    const a0 = i / seg * TAU, a1 = (i + 1) / seg * TAU, am = (a0 + a1) / 2;
+    quad(g, R(x0, r0, a0), R(x1, r1, a0), R(x1, r1, a1), R(x0, r0, a1), col, e, [0, Math.sin(am), Math.cos(am)]);
+    if (r0 > 0.01) tri(g, [x0, cy, cz], R(x0, r0, a0), R(x0, r0, a1), col, e, [-1, 0, 0]);
+    if (r1 > 0.01) tri(g, [x1, cy, cz], R(x1, r1, a0), R(x1, r1, a1), col, e, [1, 0, 0]);
+  }
+}
+function cylY(g, cx, cz, y0, y1, r0, r1, col, e = 0, seg = 14) {
+  const R = (y, r, a) => [cx + Math.cos(a) * r, y, cz + Math.sin(a) * r];
+  for (let i = 0; i < seg; i++) {
+    const a0 = i / seg * TAU, a1 = (i + 1) / seg * TAU, am = (a0 + a1) / 2;
+    quad(g, R(y0, r0, a0), R(y1, r1, a0), R(y1, r1, a1), R(y0, r0, a1), col, e, [Math.cos(am), 0, Math.sin(am)]);
+    if (r0 > 0.01) tri(g, [cx, y0, cz], R(y0, r0, a0), R(y0, r0, a1), col, e, [0, -1, 0]);
+    if (r1 > 0.01) tri(g, [cx, y1, cz], R(y1, r1, a0), R(y1, r1, a1), col, e, [0, 1, 0]);
+  }
+}
+function ell(g, cx, cy, cz, rx, ry, rz, col, e = 0, seg = 16, rings = 9, jit = 0, colFn = null) {
+  const pts = [];
+  for (let j = 0; j <= rings; j++) {
+    pts.push([]);
+    for (let i = 0; i <= seg; i++) {
+      const th = j / rings * Math.PI, ph = (i % seg) / seg * TAU;
+      const k = jit ? 1 + (Math.sin(i * 12.9898 + j * 78.233 + cx) * 43758.5453 % 1) * jit : 1;
+      pts[j].push([cx + Math.sin(th) * Math.cos(ph) * rx * k, cy + Math.cos(th) * ry * k, cz + Math.sin(th) * Math.sin(ph) * rz * k]);
+    }
+  }
+  for (let j = 0; j < rings; j++) for (let i = 0; i < seg; i++) {
+    const a = pts[j][i], b = pts[j][i + 1], c = pts[j + 1][i + 1], d = pts[j + 1][i];
+    const fc = mulv(add(add(a, b), add(c, d)), 0.25);
+    const cc = colFn ? colFn(i, j) : [col, e];
+    quad(g, a, b, c, d, cc[0], cc[1], sub(fc, [cx, cy, cz]));
+  }
+}
+function beam(g, p0, p1, t, col, e = 0) {
+  const u = nrm(sub(p1, p0)), ref = Math.abs(u[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const v = mulv(nrm(cross(u, ref)), t / 2), w = mulv(nrm(cross(v, u)), t / 2);
+  const C = (p, sv, sw) => add(add(p, mulv(v, sv)), mulv(w, sw));
+  const q = [C(p0, -1, -1), C(p0, 1, -1), C(p0, 1, 1), C(p0, -1, 1), C(p1, -1, -1), C(p1, 1, -1), C(p1, 1, 1), C(p1, -1, 1)];
+  const ctr = mulv(add(p0, p1), 0.5);
+  for (const f of [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [0, 1, 2, 3], [4, 5, 6, 7]]) {
+    const fc = mulv(add(add(q[f[0]], q[f[1]]), add(q[f[2]], q[f[3]])), 0.25);
+    quad(g, q[f[0]], q[f[1]], q[f[2]], q[f[3]], col, e, sub(fc, ctr));
+  }
+}
+function earcut(pts) {
+  const idx = pts.map((_, i) => i);
+  let area = 0; pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; area += p[0] * q[1] - q[0] * p[1]; });
+  if (area < 0) idx.reverse();
+  const inTri = (p, a, b, c) => {
+    const s = (u, v, w) => (u[0] - w[0]) * (v[1] - w[1]) - (v[0] - w[0]) * (u[1] - w[1]);
+    const d1 = s(p, a, b), d2 = s(p, b, c), d3 = s(p, c, a);
+    return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+  };
+  const res = []; let guard = 0;
+  while (idx.length > 3 && guard++ < 2000) {
+    let found = false;
+    for (let i = 0; i < idx.length; i++) {
+      const ia = idx[(i + idx.length - 1) % idx.length], ib = idx[i], ic = idx[(i + 1) % idx.length];
+      const a = pts[ia], b = pts[ib], c = pts[ic];
+      if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) <= 0) continue;
+      if (idx.some(j => j !== ia && j !== ib && j !== ic && inTri(pts[j], a, b, c))) continue;
+      res.push([ia, ib, ic]); idx.splice(i, 1); found = true; break;
+    }
+    if (!found) break;
+  }
+  if (idx.length === 3) res.push(idx.slice());
+  return res;
+}
+// polygone vu de dessus (x,z) extrudé en hauteur, avec biseaux haut/bas
+function extrude(g, poly, y0, y1, col, e = 0, inTop = 1, inBot = 1) {
+  const cx = poly.reduce((s, p) => s + p[0], 0) / poly.length, cz = poly.reduce((s, p) => s + p[1], 0) / poly.length;
+  const T = poly.map(p => [cx + (p[0] - cx) * inTop, y1, cz + (p[1] - cz) * inTop]);
+  const B = poly.map(p => [cx + (p[0] - cx) * inBot, y0, cz + (p[1] - cz) * inBot]);
+  const n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, mx = (poly[i][0] + poly[j][0]) / 2, mz = (poly[i][1] + poly[j][1]) / 2;
+    const ex = poly[j][0] - poly[i][0], ez = poly[j][1] - poly[i][1];
+    let hint = [ez, 0, -ex]; if (dot(hint, [mx - cx, 0, mz - cz]) < 0) hint = [-ez, 0, ex];
+    quad(g, B[i], B[j], T[j], T[i], col, e, hint);
+  }
+  for (const t of earcut(poly)) { tri(g, T[t[0]], T[t[1]], T[t[2]], col, e, [0, 1, 0]); tri(g, B[t[0]], B[t[1]], B[t[2]], col, e, [0, -1, 0]); }
+}
+const circ = (r, n, cx = 0, cz = 0) => Array.from({ length: n }, (_, i) => [cx + Math.cos(i / n * TAU) * r, cz + Math.sin(i / n * TAU) * r]);
+function mesh(g) {
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(g.d), gl.STATIC_DRAW);
+  const st = 40;
+  gl.enableVertexAttribArray(L3.aP); gl.vertexAttribPointer(L3.aP, 3, gl.FLOAT, false, st, 0);
+  gl.enableVertexAttribArray(L3.aN); gl.vertexAttribPointer(L3.aN, 3, gl.FLOAT, false, st, 12);
+  gl.enableVertexAttribArray(L3.aC); gl.vertexAttribPointer(L3.aC, 3, gl.FLOAT, false, st, 24);
+  gl.enableVertexAttribArray(L3.aE); gl.vertexAttribPointer(L3.aE, 1, gl.FLOAT, false, st, 36);
+  gl.bindVertexArray(null);
+  return { vao, b, n: g.d.length / 10 };
+}
+function freeMesh(m) { gl.deleteBuffer(m.b); gl.deleteVertexArray(m.vao); }
+const MID = new Float32Array(16);
+function modelM(x, y, z, ry = 0) {
+  const c = Math.cos(ry), s = Math.sin(ry);
+  MID.set([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, x, y, z, 1]); return MID;
+}
+function draw(m, x, y, z, ry = 0, tint = [1, 1, 1], em = 0) {
+  gl.uniformMatrix4fv(u3.M, false, modelM(x, y, z, ry));
+  gl.uniform3fv(u3.Tint, tint); gl.uniform1f(u3.Em, em);
+  gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.n);
+}
+
+// ---------- Caméra d'épaule : derrière le vaisseau, un peu au-dessus et décalée sur le côté ----------
+const YAW = 1.18, PITCH = 0.52;
+const c1 = Math.cos(YAW), s1 = Math.sin(YAW), c2 = Math.cos(PITCH), s2 = Math.sin(PITCH);
+let zoom = 1, jx = 0, jy = 0;
+function project(p) {
+  const xp = c1 * p[0] + s1 * p[2], zp = -s1 * p[0] + c1 * p[2], ypp = c2 * p[1] - s2 * zp;
+  return [xp * zoom - camX + jx, -ypp * zoom - camY + jy];
+}
+function unproject(sx, sy, Y = 0) {
+  const X = (sx + camX) / zoom, Yv = -(sy + camY) / zoom;
+  const Z = (Y - c2 * Yv) / s2, zp = -s2 * Yv + c2 * Z;
+  return [c1 * X - s1 * zp, Y, s1 * X + c1 * zp];
+}
+const VP = new Float32Array(16);
+function buildVP() {
+  const zx = zoom / (VW / 2), zy = zoom / (VH / 2), D = 1500;
+  const r0 = [c1 * zx, 0, s1 * zx, (jx - camX - VW / 2) / (VW / 2)];
+  const r1 = [s2 * s1 * zy, c2 * zy, -s2 * c1 * zy, (camY + VH / 2 - jy) / (VH / 2)];
+  const r2 = [c2 * s1 / D, -s2 / D, -c2 * c1 / D, 0];
+  VP.set([r0[0], r1[0], r2[0], 0, r0[1], r1[1], r2[1], 0, r0[2], r1[2], r2[2], 0, r0[3], r1[3], r2[3], 1]);
+}
+const LIGHT = nrm([0.45, 0.85, 0.35]), VIEWD = [-s1 * c2, s2, c1 * c2];
+
+// ---------- Salles ----------
+const ROOMDEF = {
+  bridge:   { label: 'Pont',       role: 'Pilote',    col: [90, 170, 255],  cost: null,                  desc: 'esquive des tirs, saut' },
+  mining:   { label: 'Minage',     role: 'Mineur',    col: [255, 190, 60],  cost: { ore: 25, scrap: 5 },  desc: 'laser de minage' },
+  guns:     { label: 'Armurerie',  role: 'Artilleur', col: [255, 90, 70],   cost: { ore: 30, scrap: 15 }, desc: 'tir automatique' },
+  engine:   { label: 'Machinerie', role: 'Ingénieur', col: [120, 255, 140], cost: { ore: 35, scrap: 10 }, desc: 'oxygène + coque' },
+  med:      { label: 'Infirmerie', role: 'Médecin',   col: [230, 240, 255], cost: { ore: 30, scrap: 20 }, desc: 'soigne l\'équipage' },
+  quarters: { label: 'Quartiers',  role: 'Repos',     col: [190, 160, 230], cost: { ore: 40, scrap: 10 }, desc: '+3 places, repos rapide' },
+  shield:   { label: 'Boucliers',  role: 'Opérateur', col: [80, 200, 255],  cost: { ore: 50, scrap: 30 }, desc: 'bulle qui absorbe les tirs' },
+  galley:   { label: 'Hydroponie', role: 'Cultivateur', col: [130, 230, 90], cost: { ore: 20, scrap: 15 }, desc: 'produit des rations' },
+  refinery: { label: 'Raffinerie', role: 'Raffineur', col: [255, 120, 200], cost: { ore: 45, scrap: 20 }, desc: 'minerai → carburant' },
+  workshop: { label: 'Atelier',    role: 'Mécano',    col: [230, 180, 110], cost: { ore: 30, scrap: 30 }, desc: 'ferraille → pièces' },
+};
+const c01 = c => c.map(v => v / 255);
+const DARK = hex('#3a404c'), WALL = hex('#7a8296'), METAL = hex('#8a92a4');
+const meshCache = {};
+function cached(key, fn) { return meshCache[key] || (meshCache[key] = fn()); }
+function shellMesh(R) {
+  return cached(`shell${R.w}_${R.d}_${R.h}`, () => {
+    const g = Geo(), { w, d, h } = R;
+    // salle encastrée : on ne voit que le sol et les deux murs du fond (côté avant +x et côté gauche -z)
+    box(g, 0, -0.6, 0, w, 1.2, d, DARK);
+    box(g, 0, h / 2, -d / 2 + 0.5, w, h, 1, WALL);
+    box(g, w / 2 - 0.5, h / 2, 0, 1, h, d, hex('#646c80'));
+    for (let k = -w / 2 + 6; k < w / 2; k += 8) box(g, k, h / 2, -d / 2 + 1.1, 0.6, h, 0.3, hex('#5a6072'));
+    box(g, 0, h - 1, -d / 2 + 1.2, w * 0.5, 0.8, 0.5, hex('#fff2c8'), 1);
+    box(g, w / 2 - 1.2, h - 1, 0, 0.5, 0.8, d * 0.5, hex('#fff2c8'), 1);
+    return mesh(g);
+  });
+}
+const openMesh = R => cached(`open${R.w}_${R.d}`, () => { const g = Geo(); box(g, 0, 0.2, 0, R.w, 0.1, R.d, [1, 1, 1]); return mesh(g); });
+function rimMesh(R) {
+  return cached(`rim${R.w}_${R.d}`, () => {
+    const g = Geo(), c = hex('#ffe6a0'), y = 0.35;
+    box(g, 0, y, -R.d / 2 - 0.6, R.w + 2.4, 0.7, 1.2, c); box(g, 0, y, R.d / 2 + 0.6, R.w + 2.4, 0.7, 1.2, c);
+    box(g, -R.w / 2 - 0.6, y, 0, 1.2, 0.7, R.d, c); box(g, R.w / 2 + 0.6, y, 0, 1.2, 0.7, R.d, c);
+    return mesh(g);
+  });
+}
+function floorMesh(R) { return cached(`floor${R.w}_${R.d}`, () => { const g = Geo(); box(g, 0, 0.1, 0, R.w - 1, 0.2, R.d - 1, [1, 1, 1]); return mesh(g); }); }
+function emptyMesh(R) {
+  return cached(`empty${R.w}_${R.d}`, () => {
+    const g = Geo();
+    for (let k = -R.w / 2 + 3; k < R.w / 2; k += 6) box(g, k, 0.3, 0, 2, 0.2, R.d - 3, hex('#b89a20'), 0.2, 0.6);
+    box(g, 0, 1.5, 0, 8, 1, 1.6, hex('#ffe070'), 1); box(g, 0, 1.5, 0, 1.6, 1, 8, hex('#ffe070'), 1);
+    return mesh(g);
+  });
+}
+function furnMesh(type, R) {
+  return cached(`furn_${type}_${R.w}_${R.d}`, () => {
+    const g = Geo(), gl2 = Geo(), { w, d, h } = R, bz = -d / 2 + 1;
+    if (type === 'bridge') {
+      box(g, w / 2 - 6, 2.5, bz + 4, 8, 5, 5, hex('#1b2233')); box(g, 2, 2, 2, 4, 4, 4, hex('#9b4a4a')); box(g, 2, 5, 3.6, 4, 5, 1, hex('#9b4a4a'));
+      cylY(g, -w / 4, 1, 0, 3, 3, 3, hex('#334'));
+      box(gl2, 0, h * 0.6, bz + 0.8, w * 0.5, h * 0.4, 0.4, hex('#5cf'), 1); cylY(gl2, -w / 4, 1, 3, 3.6, 2.6, 2.6, hex('#4ff'), 1);
+      for (let k = 0; k < 4; k++) box(gl2, w / 2 - 9 + k * 2, 5.2, bz + 3, 1, 0.4, 1, [[1, .3, .3], [.3, 1, .5], [.3, .5, 1], [1, .9, .3]][k], 1);
+    } else if (type === 'mining') {
+      ell(g, -w * 0.12, 0, 1, w * 0.28, 5, d * 0.3, hex('#8a5a26'), 0, 10, 6, 0.25, (i, j) => (i * 7 + j * 3) % 9 === 0 ? [hex('#ffaa40'), 1] : [hex('#8a5a26'), 0]);
+      beam(g, [w / 2 - 4, 0, bz + 3], [w / 2 - 4, h + 1, bz + 3], 1.2, METAL); beam(g, [w / 2 - 4, h + 1, bz + 3], [w / 2 - 12, h + 1, bz + 6], 1, METAL);
+      box(gl2, w / 2 - 12, h - 2, bz + 6, 2, 2, 2, hex('#ffcc55'), 0.7);
+    } else if (type === 'guns') {
+      const cr = hex('#8a6a30');
+      box(g, -w / 2 + 5, 2.5, bz + 4, 5, 5, 5, cr); box(g, -w / 2 + 11, 2.5, bz + 4, 5, 5, 5, cr); box(g, -w / 2 + 8, 7, bz + 4, 5, 4, 5, cr);
+      box(g, 4, 3, 1, 8, 6, 7, hex('#555c6a')); cylX(g, 8, 14, 4, 1, 1.5, 1.5, hex('#777'));
+      for (let r = 0; r < 3; r++) for (let k = 0; k < 4; k++) box(gl2, w / 2 - 8 + k * 1.6, 2 + r * 2.5, bz + 2, 1, 2, 1, hex('#e6c060'), 0.5);
+    } else if (type === 'engine') {
+      cylY(g, 0, -1, 0, 1.5, 6, 6, hex('#445')); cylY(g, 0, -1, h - 1, h + 1, 6, 5, hex('#445'));
+      cylY(gl2, 0, -1, 1.5, h - 1, 4.2, 4.2, hex('#5f9'), 1);
+      beam(g, [-w / 2 + 2, h - 2, bz + 1.5], [w / 2 - 2, h - 2, bz + 1.5], 1.4, hex('#b06030'));
+      beam(g, [-w / 2 + 3, 0, bz + 1.5], [-w / 2 + 3, h - 2, bz + 1.5], 1.4, hex('#b06030'));
+      beam(g, [w / 2 - 3, 0, bz + 1.5], [w / 2 - 3, h - 2, bz + 1.5], 1.4, hex('#b06030'));
+    } else if (type === 'med') {
+      box(g, -w / 4, 1.6, 1, 13, 3, 6, hex('#dde')); box(g, -w / 4 - 5, 3.4, 1, 3, 1, 5, [1, 1, 1]);
+      box(g, w / 3, 3, bz + 3, 5, 6, 4, hex('#7a8a90'));
+      box(gl2, 0, h * 0.6, bz + 0.8, 8, 5, 0.4, hex('#2a6'), 1);
+      box(gl2, -w / 3, h * 0.65, bz + 0.8, 1.5, 4.5, 0.4, hex('#f33'), 1); box(gl2, -w / 3, h * 0.65, bz + 0.8, 4.5, 1.5, 0.4, hex('#f33'), 1);
+    } else if (type === 'quarters') {
+      for (const bx of [-w / 4, w / 4]) {
+        const bw = w * 0.36;
+        box(g, bx, 1.5, -d / 6, bw, 1, d * 0.45, hex('#b9a6d0')); box(g, bx, 5.5, -d / 6, bw, 1, d * 0.45, hex('#b9a6d0'));
+        box(g, bx - bw / 2 + 2, 2.4, -d / 6, 3, 0.8, d * 0.4, [1, 1, 1]); box(g, bx - bw / 2 + 2, 6.4, -d / 6, 3, 0.8, d * 0.4, [1, 1, 1]);
+        for (const px of [bx - bw / 2, bx + bw / 2]) beam(g, [px, 0, -d / 6 - d * 0.22], [px, 7, -d / 6 - d * 0.22], 0.8, hex('#6a5a80'));
+      }
+      cylY(g, w / 2 - 3, d / 2 - 3, 0, 2, 1.4, 1.8, hex('#8a5a3a')); ell(g, w / 2 - 3, 3.5, d / 2 - 3, 2.2, 2.4, 2.2, hex('#4c4'), 0, 8, 5);
+    } else if (type === 'shield') {
+      cylY(g, 0, 0, 0, 1.5, 6, 6, hex('#334')); ell(gl2, 0, h * 0.5, 0, 4.5, 4.5, 4.5, hex('#5cf'), 1, 12, 7);
+      for (const a of [0, 1, 2]) { const r = a * TAU / 3; beam(g, [Math.cos(r) * 6, 0, Math.sin(r) * 6], [Math.cos(r) * 3, h * 0.5, Math.sin(r) * 3], 0.8, METAL); }
+      box(gl2, 0, h * 0.6, bz + 0.8, w * 0.4, 2, 0.4, hex('#5cf'), 1);
+    } else if (type === 'galley') {
+      for (const z of [-d / 4, d / 5]) {
+        box(g, 0, 1.2, z, w - 8, 2.4, 4, hex('#5a3a22'));
+        for (let x = -w / 2 + 6; x < w / 2 - 4; x += 4) ell(g, x, 3.4, z, 1.6, 1.8, 1.6, hex('#4c4'), 0, 8, 5);
+        box(gl2, 0, h - 1, z, w - 8, 0.5, 1.2, hex('#d8f'), 1);
+      }
+    } else if (type === 'refinery') {
+      for (const x of [-w / 4, w / 4]) { cylY(g, x, -2, 0, h - 1, 4.5, 4.5, hex('#6a5060')); cylY(g, x, -2, h - 1, h, 3, 3, METAL); }
+      for (const x of [-w / 4, w / 4]) box(gl2, x, h * 0.5, 2.6, 2, h * 0.6, 0.6, hex('#f6c'), 1);
+      beam(g, [-w / 4, h - 2, -2], [w / 4, h - 2, -2], 1.2, hex('#b06090'));
+    } else if (type === 'workshop') {
+      box(g, -w / 6, 2.5, bz + 4, w * 0.5, 5, 5, hex('#6a5a48')); box(g, w / 4, 1.8, 2, 5, 3.6, 4, hex('#555c6a'));
+      beam(g, [w / 4, 3.6, 2], [w / 4 - 3, 9, -2], 1.2, METAL); beam(g, [w / 4 - 3, 9, -2], [w / 4 - 8, 6, -3], 1, METAL);
+      box(gl2, w / 4 - 8, 5.6, -3, 1.4, 1.4, 1.4, hex('#ffb040'), 1);
+      for (let k = 0; k < 5; k++) box(g, -w / 2 + 4 + k * 3, 5.6, bz + 4, 2, 1.2, 2, hex('#a08060'));
+    }
+    return { furn: mesh(g), glow: mesh(gl2) };
+  });
+}
+
+// ---------- Vaisseaux (5 étapes) ----------
+// repère local : x = longueur (nez vers +x), z = largeur, y = hauteur ; le pont des salles est vers y = 0
+const TIERS = [
+  { name: 'Moucheron', nod: 'navette de contrebandier', len: 140, room: { w: 30, d: 20, h: 9 },
+    build(g) {
+      const hull = hex('#9aa2b4'), dark = hex('#3a3f4c');
+      cylX(g, -46, 30, -8, 0, 13, 13, hull, 0, 16, 0.8);
+      ell(g, 30, -8, 0, 28, 10.4, 13, hull, 0, 16, 8);
+      ell(g, 44, -1, 0, 13, 5, 7, hex('#6ab8ff'), 0.35, 14, 7);
+      box(g, -10, 2.6, 0, 72, 1.2, 24, dark);
+      for (const sz of [1, -1]) {
+        extrude(g, [[-34, 10 * sz], [8, 10 * sz], [-12, 46 * sz], [-36, 46 * sz]].map(p => sz < 0 ? p : p), -9, -6, hull, 0, 0.96, 1);
+        box(g, -24, -5.6, 38 * sz, 10, 0.4, 6, hex('#d8a040'));
+        box(g, -36, -10, 46 * sz, 6, 8, 1.5, hull);
+      }
+      cylX(g, -64, -44, -8, 0, 8, 10, dark, 0, 14);
+      cylX(g, -65, -64, -8, 0, 6.5, 6.5, hex('#ff9a40'), 1, 14);
+      beam(g, [-38, 0, 0], [-46, 16, 0], 2.5, hull);
+    },
+    engines: [{ p: [-66, -8, 0], r: 6, col: '255,150,50' }], turret: [30, 3, 0],
+    slots: [{ x: -26, y: 3.2, z: 0 }, { x: 6, y: 3.2, z: 0 }], bridge: 1,
+  },
+  { name: 'Faucon Rouillé', nod: 'cargo corellien… ou presque', len: 230, room: { w: 30, d: 22, h: 9 },
+    build(g) {
+      const hull = hex('#b4bcc8'), dark = hex('#3a3f4c'), rust = hex('#8a4a30');
+      extrude(g, circ(78, 32), -18, -9, hex('#8a92a2'), 0, 1, 0.82);
+      extrude(g, circ(78, 32), -9, 0, hull, 0, 0.9, 1);
+      ell(g, 0, 0, 0, 26, 5, 26, hex('#d0d6e0'), 0, 18, 6);
+      extrude(g, [[52, 8], [126, 10], [132, 16], [128, 27], [58, 32]], -13, -3, hull, 0, 0.94, 0.94);
+      extrude(g, [[52, -8], [58, -32], [128, -27], [132, -16], [126, -10]], -13, -3, hull, 0, 0.94, 0.94);
+      cylX(g, 28, 76, -7, 66, 7.5, 7.5, hull, 0, 14);
+      ell(g, 82, -7, 66, 10, 9, 10, hex('#6ab8ff'), 0.3, 14, 8);
+      cylX(g, 74, 76, -7, 66, 9.5, 9.5, dark, 0, 14);
+      cylY(g, -22, -42, 0, 5, 1.5, 1.5, METAL); ell(g, -22, 6, -42, 10, 2, 10, hex('#e4e8ee'), 0, 14, 4);
+      for (let a = 150; a <= 210; a += 10) { const r = a * Math.PI / 180; box(g, Math.cos(r) * 75, -9, Math.sin(r) * 75, 5, 6, 12, hex('#6ab8ff'), 1, -r); }
+      box(g, -50, 0.3, 30, 16, 0.6, 10, dark); box(g, 46, 0.3, -6, 12, 0.6, 8, dark);
+      box(g, 20, 0.3, 50, 18, 0.5, 6, rust); box(g, -60, 0.3, -18, 10, 0.5, 8, rust);
+    },
+    engines: [{ p: [-80, -9, 0], r: 12, col: '90,170,255' }], turret: [0, 5, 0],
+    slots: [{ x: -44, y: 0, z: -12 }, { x: -12, y: 0, z: -46 }, { x: 28, y: 0, z: -36 }, { x: 34, y: 0, z: 30 }], bridge: 3,
+  },
+  { name: 'Corsaire Noir', nod: 'cuirassé pirate, tête de mort au mât', len: 290, room: { w: 34, d: 24, h: 9 },
+    build(g) {
+      const hull = hex('#4a4f5c'), dark = hex('#22252c'), red = hex('#8a1a1a');
+      extrude(g, [[-122, -32], [70, -36], [150, 0], [70, 36], [-122, 32]], -28, 0, hull, 0, 1, 0.5);
+      extrude(g, [[-118, -33], [70, -37], [150, 0], [70, 37], [-118, 33]], -9, -6, red, 0, 1, 1);
+      box(g, -98, 12, 0, 48, 24, 62, dark);
+      for (let x = -120; x <= -76; x += 8) { box(g, x, 25.5, 30, 4, 3, 2, dark); box(g, x, 25.5, -30, 4, 3, 2, dark); }
+      for (let x = -112; x <= -84; x += 9) box(g, x, 14, 31.2, 3, 3, 0.5, hex('#ffcf6a'), 1);
+      beam(g, [5, 0, 0], [5, 74, 0], 2.6, hex('#777'));
+      box(g, 0, 72, 0, 3, 3, 3, hex('#555'));
+      box(g, 5, 60, -22, 0.8, 26, 42, hex('#6a1414'), 0.35);
+      ell(g, 4.2, 64, -22, 1, 6, 6, [1, 1, 1], 0.9, 10, 6);
+      box(g, 3.6, 63, -24.5, 0.4, 2, 2, hex('#111')); box(g, 3.6, 63, -19.5, 0.4, 2, 2, hex('#111'));
+      beam(g, [4, 51, -31], [4, 58, -13], 2.2, [1, 1, 1], 0.9); beam(g, [4, 51, -13], [4, 58, -31], 2.2, [1, 1, 1], 0.9);
+      ell(g, 112, -10, 22, 5.5, 5.5, 2, [1, 1, 1], 0.3, 10, 6);
+      box(g, 110, -10, 23.5, 1.8, 1.8, 1, dark); box(g, 114, -10, 23, 1.8, 1.8, 1, dark);
+      for (let x = -40; x <= 100; x += 28) { box(g, x, -12, 36 - Math.max(0, x - 70) * 0.45, 4, 3, 8, dark); box(g, x, -12, -36 + Math.max(0, x - 70) * 0.45, 4, 3, 8, dark); }
+      for (const z of [16, -16]) { cylX(g, -138, -120, -10, z, 8, 10, dark, 0, 14); cylX(g, -139, -138, -10, z, 6, 6, hex('#ff8a30'), 1, 14); }
+      beam(g, [150, -2, 0], [166, -2, 0], 2, METAL);
+    },
+    engines: [{ p: [-140, -10, 16], r: 7, col: '255,120,40' }, { p: [-140, -10, -16], r: 7, col: '255,120,40' }], turret: [112, 1, 0],
+    slots: [{ x: -98, y: 24, z: 0 }, { x: -52, y: 0, z: 0 }, { x: -14, y: 0, z: 0 }, { x: 26, y: 0, z: 0 }, { x: 64, y: 0, z: 0 }], bridge: 0,
+  },
+  { name: 'Explorateur', nod: 'soucoupe, nacelles, audace', len: 280, cam: [0.52, 0.6, 0.9], room: { w: 30, d: 22, h: 8 },
+    build(g) {
+      const hull = hex('#c8ced8'), dark = hex('#3a3f4c');
+      ell(g, 60, 12, 0, 82, 10, 82, hull, 0, 28, 10);
+      box(g, 60, 22, 0, 112, 1, 96, hex('#9aa2b2'));
+      ell(g, 60, 21, 0, 13, 6, 13, [1, 1, 1], 0.1, 14, 6);
+      beam(g, [26, 2, 0], [6, -16, 0], 12, hull);
+      cylX(g, -66, 28, -20, 0, 15, 13, hull, 0, 16);
+      ell(g, 28, -20, 0, 9, 13, 13, hull, 0, 14, 8);
+      cylX(g, 36, 38, -20, 0, 7, 7, hex('#ffb060'), 1, 14);
+      box(g, -24, -5.5, 0, 74, 1, 26, dark);
+      for (const z of [44, -44]) {
+        // pylônes : deux entretoises par côté, de la coque secondaire au ventre de la nacelle
+        const zs = Math.sign(z);
+        beam(g, [-36, -12, zs * 10], [-56, 13, z], 3, hull);
+        beam(g, [-54, -12, zs * 10], [-74, 13, z], 3, hull);
+        box(g, -55, -12, zs * 10, 24, 3, 4, hull);
+        cylX(g, -134, -34, 18, z, 6.5, 6.5, hull, 0, 14);
+        ell(g, -32, 18, z, 6, 6, 6, hex('#ff3a28'), 1, 12, 7);
+        box(g, -84, 18, z + Math.sign(z) * 6.4, 88, 2, 0.6, hex('#4cf'), 1);
+        cylX(g, -136, -134, 18, z, 5, 5, hex('#4cf'), 1, 12);
+      }
+      for (let a = 0; a < TAU; a += TAU / 30) box(g, 60 + Math.cos(a) * 80, 12, Math.sin(a) * 80, 2, 1.2, 2, hex('#ffe9b0'), 1, -a);
+    },
+    engines: [{ p: [-138, 18, 44], r: 4, col: '80,170,255' }, { p: [-138, 18, -44], r: 4, col: '80,170,255' }, { p: [-22, 12, 0], r: 5, col: '255,60,40' }], turret: [60, 27, 0],
+    slots: [{ x: 24, y: 22.5, z: 0 }, { x: 60, y: 22.5, z: -36 }, { x: 96, y: 22.5, z: 0 }, { x: 60, y: 22.5, z: 36 }, { x: -42, y: -5, z: 0 }, { x: -8, y: -5, z: 0 }], bridge: 2,
+  },
+  { name: 'Long-courrier', nod: 'transport de la Guilde, l\'épice doit circuler', len: 380, cam: [0.53, 0.47, 1.05], room: { w: 34, d: 24, h: 9 },
+    build(g) {
+      const hull = hex('#a8a294'), dark = hex('#4a463e');
+      cylX(g, -150, 150, -14, 0, 44, 44, hull, 0, 22);
+      ell(g, 150, -14, 0, 24, 44, 44, hull, 0, 22, 10); ell(g, -150, -14, 0, 24, 44, 44, hull, 0, 22, 10);
+      for (let x = -140; x <= 140; x += 35) cylX(g, x, x + 5, -14, 0, 46.5, 46.5, dark, 0, 22);
+      box(g, 0, 33, 0, 260, 2, 58, hex('#6a665c'));
+      ell(g, 142, 36, 0, 18, 14, 18, hex('#ff9a40'), 0.85, 16, 8);
+      cylY(g, 142, 0, 26, 30, 21, 21, dark, 0, 18);
+      cylX(g, -178, -170, -14, 0, 32, 32, hex('#7ab4ff'), 0.9, 20);
+      for (let x = -120; x <= 120; x += 12) box(g, x, -14, 45.5, 2, 2, 1, hex('#ffd890'), 1);
+    },
+    engines: [{ p: [-180, -14, 0], r: 22, col: '120,180,255' }], turret: [112, 31, 0],
+    slots: [{ x: -96, y: 34, z: -14 }, { x: -58, y: 34, z: -14 }, { x: -20, y: 34, z: -14 }, { x: 18, y: 34, z: -14 }, { x: 56, y: 34, z: -14 },
+            { x: -96, y: 34, z: 14 }, { x: -58, y: 34, z: 14 }, { x: -20, y: 34, z: 14 }, { x: 18, y: 34, z: 14 }, { x: 56, y: 34, z: 14 }], bridge: 4,
+  },
+];
+const EVOLVE = [null, { ore: 120, scrap: 40 }, { ore: 400, scrap: 150, parts: 8 }, { ore: 1100, scrap: 450, parts: 20 }, { ore: 3000, scrap: 1200, parts: 45 }];
+const hullMesh = i => cached('hull' + i, () => { const g = Geo(); TIERS[i].build(g); return mesh(g); });
+
+// maillages partagés
+const M = {};
+{ let g = Geo(); box(g, 0, 3.4, 0, 3, 4, 2.4, [1, 1, 1]); box(g, 0, 0.8, 0, 2.4, 1.6, 2, hex('#4a4a5a')); M.body = mesh(g);
+  g = Geo(); ell(g, 0, 6.6, 0, 1.6, 1.7, 1.6, hex('#ffd8b0'), 0, 8, 5); M.head = mesh(g);
+  g = Geo(); extrude(g, [[-12, 0], [2, -5], [7, -12], [11, -12], [9, -4], [11, 0], [9, 4], [11, 12], [7, 12], [2, 5]], -1.6, 1.6, hex('#c83a3a'), 0, 0.85, 0.85);
+  ell(g, -2, 1.6, 0, 4, 1.6, 2, hex('#9ef'), 0.5, 10, 5); box(g, 10.6, 0, 0, 1, 2.4, 6, hex('#ff9a40'), 1); M.enemy = mesh(g);
+  g = Geo(); seed = 7;
+  for (let k = 0; k < 6; k++) box(g, (rnd() - 0.5) * 22, (rnd() - 0.5) * 6, (rnd() - 0.5) * 14, 4 + rnd() * 10, 2 + rnd() * 3, 3 + rnd() * 8, hex('#6a6f7a'), 0, rnd() * 3);
+  box(g, -4, 4, 0, 2, 2, 2, hex('#5f8'), 1); M.wreck = mesh(g);
+  g = Geo(); cylY(g, 0, 0, 0, 2, 5, 5, hex('#5a5f6c')); box(g, 0, 3.5, 0, 6, 3, 6, METAL); cylX(g, 2, 15, 3.5, 0, 1.3, 1.3, hex('#c8cedc'), 0, 8); M.turret = mesh(g); }
+function asteroidMesh(r, v = Math.random() * 100) {
+  const g = Geo(), base = hex('#8a7058');
+  ell(g, 0, 0, 0, r, r * 0.85, r, base, 0, 9, 6, 0.35, (i, j) => {
+    const k = Math.sin(i * 3.1 + j * 7.7 + v) * 0.5 + 0.5;
+    return k > 0.92 ? [hex('#ffa040'), 1] : [mulv(base, 0.6 + 0.5 * k), 0];
+  });
+  return mesh(g);
+}
+
+// ---------- État ----------
+const NAMES = ['Vex','Orla','Kade','Mira','Juno','Talo','Rhys','Ines','Brak','Lior','Sami','Neva','Doru','Pax','Ysel','Corin','Aza','Hollis','Odile','Ferro','Nyx','Basile','Toma','Eiko'];
+const TRAITS = {
+  robuste:     { n: 'Robuste',        d: '140 PV au lieu de 100' },
+  vif:         { n: 'Vif',            d: 'se déplace 50 % plus vite' },
+  ingenieux:   { n: 'Ingénieux',      d: 'répare deux fois plus vite' },
+  tireur:      { n: 'Tireur d\'élite', d: '+50 % en armurerie et au corps à corps' },
+  frugal:      { n: 'Frugal',         d: 'mange moitié moins' },
+  infatigable: { n: 'Infatigable',    d: 'se fatigue moitié moins' },
+  apprenti:    { n: 'Apprenti',       d: 'apprend 60 % plus vite' },
+  jovial:      { n: 'Jovial',         d: 'remonte le moral de tout l\'équipage' },
+};
+const SKILLN = { bridge: 'Pilotage', mining: 'Minage', guns: 'Armes', engine: 'Machines', med: 'Médecine', shield: 'Boucliers', galley: 'Culture', refinery: 'Raffinage', workshop: 'Mécanique', repair: 'Réparation' };
+const RESI = { ore: '⛏', scrap: '⚙', fuel: '▲', food: '♣', parts: '⚒' };
+const T = () => TIERS[S.tier];
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+function freeName() {
+  const used = typeof S === 'undefined' || !S ? [] : S.crew.map(c => c.name), pool = NAMES.filter(n => !used.includes(n));
+  return (pool.length ? pool : NAMES)[Math.random() * (pool.length || NAMES.length) | 0];
+}
+function newCrew(room) {
+  const tk = Object.keys(TRAITS), trait = tk[Math.random() * tk.length | 0];
+  return { id: uid(), name: freeName(), room, hp: trait === 'robuste' ? 140 : 100, x: 0, y: 0, z: 0, tx: 0, tz: 0, wt: 0,
+    trait, xp: {}, fat: 0, mor: 70, task: 'rest', dest: -1, resting: false, in: -1 };
+}
+const hpMax = cr => cr.trait === 'robuste' ? 140 : 100;
+const lvl = (cr, k) => Math.min(5, Math.floor(Math.sqrt((cr.xp[k] || 0) / 40)));
+
+// Exploration : chaque saut mène à un lieu d'un certain type.
+const NODES = {
+  calme:     { n: 'Espace calme',      d: 'rien de particulier' },
+  riche:     { n: 'Ceinture riche',    d: 'astéroïdes nombreux et gros' },
+  cimetiere: { n: 'Cimetière d\'épaves', d: 'épaves fréquentes' },
+  pirate:    { n: 'Repaire pirate',    d: 'vagues fréquentes, butin ×1,5' },
+  nebuleuse: { n: 'Nébuleuse ionique', d: 'boucliers coupés, pirates rares' },
+  marchand:  { n: 'Comptoir',          d: 'commerce, aucune attaque' },
+  signal:    { n: 'Signal inconnu',    d: 'un événement vous attend' },
+};
+function genChoices() {
+  const pool = ['calme', 'riche', 'riche', 'cimetiere', 'pirate', 'nebuleuse', 'marchand', 'signal', 'signal'];
+  const out = [];
+  while (out.length < 3) {
+    const ty = pool[Math.random() * pool.length | 0];
+    if (out.some(o => o.type === ty)) continue;
+    out.push({ type: ty, cost: 3 + Math.floor(S.sector / 3) + (Math.random() * 2 | 0) });
+  }
+  return out;
+}
+
+const DEF = () => ({
+  ore: 20, scrap: 10, fuel: 8, food: 60, parts: 0, o2: 100, hull: 100, sector: 1, waveT: 60, tier: 0, cell: 1,
+  rooms: ['mining', 'bridge'], rl: [1, 1], rh: [100, 100], fire: [0, 0], breach: [0, 0],
+  lv: { laser: 1, guns: 1, hull: 1 }, crew: [newCrew(1), newCrew(0)],
+  shield: 0, evT: 150, node: 'calme', next: null, event: null, evName: '', journal: [], cheer: 0, grief: 0, lastSave: Date.now(),
+});
+let S = JSON.parse(localStorage.getItem('voiddrift5') || localStorage.getItem('voiddrift4') || 'null') || DEF();
+function fitArrays() {
+  const n = TIERS[S.tier].slots.length;
+  for (const k of ['rl', 'rh', 'fire', 'breach']) {
+    S[k] = S[k] || [];
+    for (let i = 0; i < n; i++) if (S[k][i] == null) S[k][i] = k === 'rl' ? 1 : k === 'rh' ? 100 : 0;
+    S[k].length = n;
+  }
+}
+function migrate() {
+  const d = DEF();
+  for (const k in d) if (S[k] === undefined) S[k] = d[k];
+  fitArrays();
+  S.crew.forEach(cr => { const c = newCrew(cr.room); for (const k in c) if (cr[k] === undefined) cr[k] = c[k]; });
+  if (!S.next) S.next = genChoices();
+}
+migrate();
+S.fx = Object.assign({ edge: 1, gamma: 1, bloom: 1, scan: 1, glitch: 1, mode: 0 }, S.fx || {});
+const hullMax = () => 60 + S.lv.hull * 40 + S.tier * 40;
+const nRooms = type => S.rooms.filter(r => r === type).length;
+const crewCap = () => 2 + 3 * nRooms('quarters');
+const working = cr => cr.room >= 0 && !!S.rooms[cr.room];
+const capOf = i => (S.rl[i] || 1) >= 3 ? 3 : 2;
+const occ = i => S.crew.filter(cr => cr.room === i).length;
+const roomOK = i => S.rh[i] > 25 ? S.rh[i] / 100 : 0;          // sous 25 % une salle est hors service
+const lvMul = i => 1 + 0.5 * ((S.rl[i] || 1) - 1);
+const rname = i => S.rooms[i] ? ROOMDEF[S.rooms[i]].label : 'Emplacement libre';
+const crewById = id => S.crew.find(cr => cr.id === id);
+// efficacité d'un membre pour une compétence : niveau, trait, fatigue, moral, blessures
+function eff(cr, k) {
+  let e = 1 + 0.2 * lvl(cr, k);
+  if (cr.trait === 'tireur' && k === 'guns') e *= 1.5;
+  if (cr.trait === 'ingenieux' && k === 'repair') e *= 2;
+  if (cr.fat > 90) e *= 0.5;
+  e *= 0.5 + 0.5 * cr.mor / 100;
+  if (cr.hp < 30) e *= 0.6;
+  return e;
+}
+// puissance d'un type de salle : somme des membres réellement à leur poste
+function workers(type) {
+  let p = 0;
+  for (const cr of S.crew) if (cr.task === 'work' && cr.in === cr.room && S.rooms[cr.room] === type) p += eff(cr, type) * lvMul(cr.room) * roomOK(cr.room);
+  return p;
+}
+
+let asteroids = [], enemies = [], bullets = [], parts = [], boarders = [], wreck = null, target = null;
+let astId = 0, astMeshes = new Map();
+let rescueT = 8, t = 0, shake = 0, glitch = 0, manualCd = 0, autoCd = 0, astT = 1, wreckT = 25, turretAng = 0, shieldHit = 0;
+let tab = null, buildSlot = -1, hoverSlot = -1, ship = [0, 0, 0], leftDir = [-1, 0, 0];
+const mouse = { x: -99, y: -99 };
+const toast = document.getElementById('toast'); let toastTimer;
+function log(m) {
+  const d = new Date();
+  S.journal.push(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} ${m}`);
+  if (S.journal.length > 60) S.journal.shift();
+  if (ROLE !== 'ship') return;
+  toast.textContent = '> ' + m; toast.style.opacity = 1; clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.style.opacity = 0, 3800);
+}
+
+// Nébuleuse : tuile 512 px raccordable, identique dans toutes les fenêtres, fixée au bureau.
+const NT = 512, neb = document.createElement('canvas'); neb.width = neb.height = NT;
+{ const n = neb.getContext('2d'); seed = 99;
+  for (let k = 0; k < 16; k++) {
+    const x = rnd() * NT, y = rnd() * NT, r = 40 + rnd() * 110;
+    for (const ox of [-NT, 0, NT]) for (const oy of [-NT, 0, NT]) {
+      const g = n.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+      g.addColorStop(0, k % 3 ? 'rgba(110,40,140,.16)' : 'rgba(30,110,130,.14)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      n.fillStyle = g; n.fillRect(0, 0, NT, NT);
+    }
+  } }
+let nebPat = null;
+const hh = (x, y, k) => { const n = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453; return n - Math.floor(n); };
+const mod = (a, n) => ((a % n) + n) % n;
+
+// ---------- Repères monde ----------
+function shipTarget() { const cam = T().cam || [0.5, 0.5, 1]; return unproject(VW * cam[0], VH * cam[1], 0); }
+function layout() {
+  const tr = T();
+  const cam = tr.cam || [0.5, 0.5, 1];
+  zoom = Math.min(1.9, 370 / tr.len) * cam[2];
+  ship = shipTarget();
+  leftDir = [-1, 0, 0];
+}
+const depthOf = p => -c2 * s1 * p[0] + s2 * p[1] + c2 * c1 * p[2];   // plus grand = plus proche de la caméra
+const slotW = i => { const s = T().slots[i]; return [ship[0] + s.x, ship[1] + s.y, ship[2] + s.z]; };
+function restSlot(cr) {
+  const med = S.rooms.indexOf('med');
+  if (cr.hp < hpMax(cr) * 0.5 && med >= 0 && roomOK(med)) return med;
+  const q = S.rooms.indexOf('quarters');
+  return q >= 0 ? q : T().bridge;
+}
+function placeCrew(cr) {
+  const dest = working(cr) ? cr.room : restSlot(cr), s = T().slots[dest], R = T().room;
+  cr.x = s.x + (Math.random() - 0.5) * (R.w - 8); cr.z = s.z + (Math.random() - 0.5) * (R.d - 8); cr.y = s.y - R.h; cr.tx = cr.x; cr.tz = cr.z;
+  cr.in = dest; cr.dest = dest;
+}
+resizeView(); updateCam(); layout(); S.crew.forEach(placeCrew);
+const turretW = () => add(ship, T().turret);
+const turretTip = () => { const p = turretW(); return [p[0] + Math.cos(turretAng) * 15, p[1] + 3.5, p[2] - Math.sin(turretAng) * 15]; };
+const miningW = () => { const i = S.rooms.indexOf('mining'); const p = i >= 0 ? slotW(i) : add(ship, [T().len / 3, 0, 0]); return [p[0], p[1] + 6, p[2]]; };
+
+// ---------- Dessin ----------
+function drawBg() {
+  b2.setTransform(DPR, 0, 0, DPR, 0, 0);
+  b2.fillStyle = '#000'; b2.fillRect(0, 0, VW, VH);
+  if (!nebPat) nebPat = b2.createPattern(neb, 'repeat');
+  b2.save(); b2.translate(-mod(camX, NT), -mod(camY, NT)); b2.fillStyle = nebPat; b2.fillRect(0, 0, VW + NT, VH + NT); b2.restore();
+  const G = 32, gx0 = Math.floor(camX / G), gy0 = Math.floor(camY / G);
+  for (let gx = gx0; gx <= gx0 + VW / G + 1; gx++) for (let gy = gy0; gy <= gy0 + VH / G + 1; gy++) {
+    if (hh(gx, gy, 0) > 0.9) continue;
+    const b = 0.25 + hh(gx, gy, 3) * 0.75;
+    b2.fillStyle = `rgba(220,230,255,${b * (0.7 + 0.3 * Math.sin(t * 3 + hh(gx, gy, 4) * 6))})`;
+    b2.fillRect(gx * G + hh(gx, gy, 1) * G - camX, gy * G + hh(gx, gy, 2) * G - camY, 1.6, 1.6);
+  }
+}
+function glowAt(x, y, r, col, a = 1) {
+  const g = f2.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`);
+  f2.fillStyle = g; f2.beginPath(); f2.arc(x, y, r, 0, TAU); f2.fill();
+}
+function drawFx() {
+  f2.setTransform(DPR, 0, 0, DPR, 0, 0); f2.clearRect(0, 0, VW, VH);
+  f2.globalCompositeOperation = 'lighter'; f2.lineCap = 'round';
+  const eng = workers('engine');
+  for (const e of T().engines) {
+    const p0 = add(ship, e.p), len = 18 + Math.random() * 8 + eng * 5;
+    const a = project(p0), b = project(add(p0, [-len, 0, 0]));
+    for (let k = 3; k >= 1; k--) {
+      const gr = f2.createLinearGradient(a[0], a[1], b[0], b[1]);
+      gr.addColorStop(0, k === 1 ? 'rgba(255,255,240,.9)' : `rgba(${e.col},.5)`); gr.addColorStop(1, `rgba(${e.col},0)`);
+      f2.strokeStyle = gr; f2.lineWidth = e.r * zoom * (k / 2); f2.beginPath(); f2.moveTo(a[0], a[1]); f2.lineTo(b[0], b[1]); f2.stroke();
+    }
+    glowAt(a[0], a[1], e.r * zoom * 2.2, e.col, 0.5);
+  }
+  // bulle de bouclier
+  if (S.shield >= 1 || shieldHit > 0) {
+    const c = project(add(ship, [0, 5, 0])), r = T().len * 0.62 * zoom, a = 0.18 + 0.08 * Math.sin(t * 3) + shieldHit;
+    f2.strokeStyle = `rgba(110,200,255,${Math.min(1, a)})`; f2.lineWidth = 2 + shieldHit * 6;
+    f2.beginPath(); f2.ellipse(c[0], c[1], r, r * 0.5, -0.18, 0, TAU); f2.stroke();
+  }
+  // incendies et brèches
+  T().slots.forEach((s, i) => {
+    const p = project(add(slotW(i), [0, 2, 0]));
+    if (S.fire[i] > 0) for (let k = 0; k < 3; k++) glowAt(p[0] + (Math.random() - 0.5) * 14, p[1] + (Math.random() - 0.5) * 8, (6 + 14 * S.fire[i]) * zoom, '255,110,30', 0.5 + Math.random() * 0.3);
+    if (S.breach[i] > 0) glowAt(p[0], p[1], 9 * zoom, '160,220,255', 0.4 + Math.random() * 0.3);
+  });
+  if (target && workers('mining') > 0 && Math.random() > 0.1) {
+    const a = project(miningW()), b = project([target.x, target.y, target.z]);
+    f2.strokeStyle = 'rgba(255,200,80,.35)'; f2.lineWidth = 5; f2.beginPath(); f2.moveTo(a[0], a[1]); f2.lineTo(b[0], b[1]); f2.stroke();
+    f2.strokeStyle = '#fff2b0'; f2.lineWidth = 1.4; f2.stroke(); glowAt(b[0], b[1], 8, '255,200,90', 0.8);
+  }
+  for (const b of bullets) {
+    const a = project([b.x, b.y, b.z]), c = project([b.x - b.vx * 0.03, b.y - b.vy * 0.03, b.z - b.vz * 0.03]);
+    f2.strokeStyle = b.f ? '#7ef' : b.heavy ? '#f4c' : '#f65'; f2.lineWidth = b.heavy ? 3.5 : 2; f2.beginPath(); f2.moveTo(a[0], a[1]); f2.lineTo(c[0], c[1]); f2.stroke();
+  }
+  for (const e of enemies) { const a = project(add([e.x, e.y, e.z], [11 * Math.cos(e.ry), 0, -11 * Math.sin(e.ry)])); glowAt(a[0], a[1], 7, ETYPE[e.type || 'chasseur'].glow, 0.7); }
+  if (wreck && Math.sin(t * 5) > 0) { const a = project([wreck.x, wreck.y + 4, wreck.z]); glowAt(a[0], a[1], 6, '80,255,120', 0.8); }
+  if (Math.sin(t * 2.5) > 0.5) { const a = project(add(ship, [T().len / 2 - 10, 0, 0])); glowAt(a[0], a[1], 4, '80,255,120', 1); }
+  for (const p of parts) { const a = project([p.x, p.y, p.z]); f2.fillStyle = `rgba(${p.c},${p.l})`; f2.fillRect(a[0] - 1, a[1] - 1, 2.2, 2.2); }
+  f2.globalCompositeOperation = 'source-over';
+}
+function draw3D() {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, W, H);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST); gl.useProgram(P3);
+  buildVP(); gl.uniformMatrix4fv(u3.VP, false, VP); gl.uniform3fv(u3.L, LIGHT); gl.uniform3fv(u3.View, VIEWD);
+  for (const a of asteroids) draw(a.mesh, a.x, a.y, a.z, a.rot, a.flash > 0 ? [3, 3, 3] : [1, 1, 1]);
+  if (wreck) draw(M.wreck, wreck.x, wreck.y, wreck.z, t * 0.2);
+  const tr = T(), R = tr.room, alarm = enemies.length || boarders.length ? 0.5 + 0.5 * Math.sin(t * 6) : 0;
+  const drawBody = (o, col, em) => {
+    const bob = o.moving ? Math.abs(Math.sin(t * 12 + o.x)) * 0.8 : 0;
+    const x = ship[0] + o.x, y = ship[1] + o.y + bob, z = ship[2] + o.z;
+    draw(M.body, x, y, z, o.face || 0, col, em); draw(M.head, x, y, z, o.face || 0, [1, 1, 1], 0.3);
+  };
+  const drawCrew = cr => {
+    const col = cr.hp < 40 && Math.sin(t * 12) > 0 ? [1, 0.15, 0.15] : c01(working(cr) ? ROOMDEF[S.rooms[cr.room]].col : ROOMDEF.quarters.col);
+    drawBody(cr, col, 0.45);
+  };
+  const drawBoarder = b => drawBody(b, [1, 0.12, 0.1], 0.7);
+  draw(hullMesh(S.tier), ship[0], ship[1], ship[2]);
+  for (const cr of S.crew) if (cr.in < 0) drawCrew(cr);
+  // 1) les ouvertures visibles des salles marquent le masque stencil (la coque devant les cache naturellement)
+  gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.ALWAYS, 1, 0xff); gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+  gl.colorMask(false, false, false, false); gl.depthMask(false);
+  tr.slots.forEach((s, i) => { const p = slotW(i); draw(openMesh(R), p[0], p[1], p[2]); });
+  gl.colorMask(true, true, true, true);
+  // 2) l'intérieur des salles est peint dans le trou, du plus loin au plus proche
+  gl.stencilFunc(gl.EQUAL, 1, 0xff); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP); gl.disable(gl.DEPTH_TEST);
+  const order = tr.slots.map((s, i) => i).sort((a, b) => depthOf(slotW(a)) - depthOf(slotW(b)));
+  for (const i of order) {
+    const p = slotW(i), fy = p[1] - R.h, ty = S.rooms[i], hv = hoverSlot === i ? 1.5 : 1;
+    const dmg = 0.35 + 0.65 * (S.rh[i] / 100), fl = S.fire[i] * (0.6 + 0.4 * Math.sin(t * 17 + i));
+    draw(shellMesh(R), p[0], fy, p[2], 0, [dmg + fl, dmg + fl * 0.4, dmg]);
+    if (!ty) { draw(floorMesh(R), p[0], fy, p[2], 0, [0.3 * hv, 0.25 * hv, 0.08]); draw(emptyMesh(R), p[0], fy, p[2], 0, [hv, hv, hv], hoverSlot === i ? 0.5 : 0); }
+    else {
+      const col = c01(ROOMDEF[ty].col);
+      draw(floorMesh(R), p[0], fy, p[2], 0, [col[0] * 0.75 * hv * dmg + alarm * 0.4 + fl, col[1] * 0.75 * hv * dmg + fl * 0.4, col[2] * 0.75 * hv * dmg]);
+      const fm = furnMesh(ty, R);
+      draw(fm.furn, p[0], fy, p[2], 0, [1.3 * dmg, 1.3 * dmg, 1.3 * dmg], 0.15);
+      const pu = roomOK(i) ? (ty === 'engine' ? 0.6 + 0.4 * Math.sin(t * 4) : 0.85 + 0.15 * Math.sin(t * 3 + i)) : (Math.random() < 0.1 ? 1 : 0.1);
+      draw(fm.glow, p[0], fy, p[2], 0, [pu * 1.4, pu * 1.4, pu * 1.4]);
+    }
+    const inside = [...S.crew.filter(cr => cr.in === i), ...boarders.filter(b => b.in === i)];
+    inside.sort((a, b) => depthOf([a.x, a.y, a.z]) - depthOf([b.x, b.y, b.z])).forEach(o => (o.pirate ? drawBoarder : drawCrew)(o));
+  }
+  gl.disable(gl.STENCIL_TEST); gl.depthMask(true); gl.enable(gl.DEPTH_TEST);
+  // 3) liserés autour des ouvertures, tourelle, ennemis
+  tr.slots.forEach((s, i) => { const p = slotW(i); draw(rimMesh(R), p[0], p[1], p[2], 0, S.fire[i] > 0 ? [1.6, 0.6, 0.3] : [1, 1, 1], 0.6); });
+  const tp = turretW(); draw(M.turret, tp[0], tp[1], tp[2], turretAng);
+  for (const e of enemies) draw(M.enemy, e.x, e.y, e.z, e.ry, e.flash > 0 ? [3, 3, 3] : ETYPE[e.type || 'chasseur'].tint);
+  gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+function renderAscii() {
+  gl.viewport(0, 0, W, H); gl.useProgram(PA);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, bgTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bg);
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, fxTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, fx);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fboTex);
+  const cs = CELLS[S.cell], f = S.fx;
+  gl.uniform2f(UA('uCell'), cs[0] * DPR, cs[1] * DPR);
+  gl.uniform1f(UA('uTime'), t); gl.uniform1f(UA('uGlitch'), Math.min(1, glitch * 2 * FXOPT.glitch.v[f.glitch]));
+  gl.uniform1f(UA('uEdge'), FXOPT.edge.v[f.edge]); gl.uniform1f(UA('uGamma'), FXOPT.gamma.v[f.gamma]);
+  gl.uniform1f(UA('uBloom'), FXOPT.bloom.v[f.bloom]); gl.uniform1f(UA('uMode'), f.mode); gl.uniform1f(UA('uScan'), FXOPT.scan.v[f.scan]);
+  gl.uniform1f(UA('uRaw'), RAW ? 1 : 0);
+  gl.bindVertexArray(vaoQ); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindVertexArray(null);
+}
+
+// ---------- Combat ----------
+const ETYPE = {
+  chasseur:   { n: 'Chasseur',   hp: 3, cool: [2, 4.5], tint: [1, 1, 1],         glow: '255,140,40' },
+  canonniere: { n: 'Canonnière', hp: 9, cool: [5, 7],   tint: [0.55, 0.5, 1.4],  glow: '255,60,200' },
+  abordeur:   { n: 'Abordeur',   hp: 5, cool: [99, 99], tint: [0.5, 1.3, 0.55],  glow: '120,255,90' },
+};
+function burst(p, col, n, sp = 40) {
+  for (let k = 0; k < n; k++) { const v = nrm([Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5]), s = Math.random() * sp / zoom; parts.push({ x: p[0], y: p[1], z: p[2], vx: v[0] * s, vy: v[1] * s, vz: v[2] * s, l: 1, c: col }); }
+  if (parts.length > 500) parts.splice(0, parts.length - 500);
+}
+function spawnAsteroid() {
+  const rich = S.node === 'riche';
+  const r = 6 + Math.random() * 8 + (Math.random() < (rich ? 0.3 : 0.1) ? 6 : 0), hp = (r * r * 0.18 + 4) * S.sector;
+  const p = unproject(20 + Math.random() * (VW - 40), -20 - r * zoom, (Math.random() - 0.5) * 30);
+  const sp = (8 + Math.random() * 10) / zoom, v = Math.random() * 100;
+  asteroids.push({ id: ++astId, v, x: p[0], y: p[1], z: p[2], r, vx: leftDir[0] * sp, vz: leftDir[2] * sp, rot: 0, vr: (Math.random() - 0.5) * 0.8, hp, max: hp, flash: 0, mesh: asteroidMesh(r, v) });
+}
+function spawnWave() {
+  const n = Math.round(1 + S.sector * 0.6 * (S.node === 'pirate' ? 1.5 : 1) + Math.random() * 1.5);
+  for (let k = 0; k < n; k++) {
+    const r = Math.random();
+    const type = S.sector >= 3 && r < 0.22 ? 'abordeur' : S.sector >= 2 && r < 0.5 ? 'canonniere' : 'chasseur';
+    const p = unproject(40 + Math.random() * (VW - 80), -30 - k * 25, 8), E = ETYPE[type];
+    enemies.push({ type, x: p[0], y: p[1], z: p[2], hsx: 0.1 + Math.random() * 0.8, hsy: 22 + Math.random() * 60, hp: E.hp * S.sector, cool: 2 + Math.random() * 3, ph: Math.random() * 6, flash: 0, ry: 0 });
+  }
+  log(`Alerte ! ${n} pirate(s) en approche.`); glitch = 0.4;
+}
+function fire(from, to, dmg, friendly, speedPx, extra = {}) {
+  const d = sub(to, from), l = Math.hypot(d[0], d[1], d[2]) || 1, sp = speedPx / zoom;
+  bullets.push({ x: from[0], y: from[1], z: from[2], vx: d[0] / l * sp, vy: d[1] / l * sp, vz: d[2] / l * sp, f: friendly, dmg, to, life: l / sp + 0.05, ...extra });
+}
+function shipDown() {
+  log('COQUE DÉTRUITE. Retraite d\'urgence : la moitié de la cargaison est perdue.');
+  for (const k of ['ore', 'scrap', 'fuel', 'food', 'parts']) S[k] = Math.floor(S[k] / 2);
+  S.hull = hullMax() / 2; enemies = []; bullets = []; boarders = []; S.waveT = 60; glitch = 1; shake = 1;
+  S.fire = S.fire.map(() => 0); S.breach = S.breach.map(() => 0);
+  S.crew.forEach(cr => cr.hp -= 30); S.grief = Math.min(40, S.grief + 15);
+}
+function hitShip(b) {
+  const p = [b.x, b.y, b.z];
+  if (S.shield >= 1) { S.shield -= 1; shieldHit = 0.5; burst(p, '120,200,255', 8, 40); return; }
+  if (Math.random() < Math.min(0.45, workers('bridge') * 0.12)) { burst(p, '120,200,255', 5); return; }   // esquive du pilote
+  const k = b.heavy ? 1.8 : 1, si = b.si;
+  S.hull -= (3 + S.sector * 1.5) * k; shake = 0.3; glitch = Math.max(glitch, 0.15);
+  burst(p, '255,180,60', 14);
+  if (si != null && si < S.rh.length) {
+    S.rh[si] = Math.max(0, S.rh[si] - 14 * k);
+    if (Math.random() < (b.heavy ? 0.5 : 0.15)) { if (!S.fire[si]) log(`Incendie : ${rname(si)} !`); S.fire[si] = Math.max(S.fire[si], 0.25); }
+    if (Math.random() < (b.heavy ? 0.2 : 0.05) && !S.breach[si]) { S.breach[si] = 1; log(`Brèche dans la coque : ${rname(si)} !`); }
+    const vic = S.crew.filter(cr => cr.in === si);
+    if (vic.length && Math.random() < 0.35) { const cr = vic[Math.random() * vic.length | 0]; cr.hp -= 15 + Math.random() * 15; log(`${cr.name} est blessé(e) !`); }
+  }
+  if (S.hull <= 0) shipDown();
+}
+function board(n) {
+  const tr = T(), R = tr.room, si = Math.random() * tr.slots.length | 0, s = tr.slots[si];
+  for (let k = 0; k < n; k++) boarders.push({ pirate: true, id: uid(), slot: si, in: si, hp: 25 + 8 * S.sector, cd: 1.5, x: s.x + (Math.random() - 0.5) * (R.w - 8), y: s.y - R.h, z: s.z + (Math.random() - 0.5) * (R.d - 8), tx: s.x, tz: s.z, face: 0 });
+  log(`ABORDAGE ! ${n} pirates ont pénétré : ${rname(si)}.`); glitch = 0.6; shake = 0.4;
+}
+// la salle la plus urgente à réparer : feu, puis brèche, puis dégâts
+function worstRoom() {
+  let best = -1, sc = 4;
+  S.rh.forEach((h, i) => {
+    const v = S.fire[i] * 300 + S.breach[i] * 200 + (S.scrap > 0 ? 100 - h : 0);
+    if (v > sc) { sc = v; best = i; }
+  });
+  return best;
+}
+
+// ---------- Événements ----------
+const anyCrew = () => S.crew[Math.random() * S.crew.length | 0];
+const EVENTS = [
+  { id: 'capsule', t: 'Capsule de survie', d: () => 'Une capsule dérive, un faible signal de vie à son bord.', ch: [
+    { l: 'La récupérer', go: () => {
+      if (Math.random() < 0.65) {
+        if (S.crew.length >= crewCap()) { S.scrap += 15; return 'Un(e) survivant(e), mais plus de place à bord : on le/la confie à un cargo. +15⚙ de remerciement.'; }
+        const cr = newCrew(-1); placeCrew(cr); S.crew.push(cr); return `${cr.name} (${TRAITS[cr.trait].n}) rejoint l'équipage !`;
+      }
+      const i = Math.random() * S.rooms.length | 0; S.fire[i] = 0.4; S.rh[i] = Math.max(0, S.rh[i] - 20); return `C'était un piège : la capsule explose dans ${rname(i)} !`;
+    } },
+    { l: 'La laisser filer', go: () => 'La capsule s\'éloigne dans le noir.' } ] },
+  { id: 'fantome', t: 'Vaisseau fantôme', d: () => 'Une épave intacte, silencieuse. Trop silencieuse.', ch: [
+    { l: 'Envoyer une équipe', go: () => {
+      const s = 25 * S.sector; S.scrap += s; S.parts += 2;
+      if (Math.random() < 0.35 && S.crew.length) { const cr = anyCrew(); cr.hp -= 40; return `+${s}⚙ +2⚒, mais ${cr.name} revient grièvement blessé(e).`; }
+      return `L'équipe revient chargée : +${s}⚙ +2⚒.`;
+    } },
+    { l: 'Scanner à distance', go: () => { S.ore += 15; return 'Le scan révèle un peu de minerai récupérable : +15⛏.'; } } ] },
+  { id: 'colporteur', t: 'Colporteur', d: () => 'Un petit cargo cabossé propose ses marchandises.', ch: [
+    { l: '5▲ pour 30⚙', ok: () => S.scrap >= 30, go: () => { S.scrap -= 30; S.fuel += 5; return 'Carburant acheté.'; } },
+    { l: '15♣ pour 20⚙', ok: () => S.scrap >= 20, go: () => { S.scrap -= 20; S.food += 15; return 'Rations achetées.'; } },
+    { l: 'Passer son chemin', go: () => 'Le colporteur s\'éloigne en klaxonnant.' } ] },
+  { id: 'meteores', t: 'Pluie de micrométéores', d: () => 'Un nuage de débris fonce droit sur vous.', ch: [
+    { l: 'Manœuvrer (pilote au poste)', ok: () => workers('bridge') > 0, go: () => { S.crew.filter(cr => S.rooms[cr.room] === 'bridge').forEach(cr => cr.xp.bridge = (cr.xp.bridge || 0) + 40); return 'Le pilote faufile le vaisseau entre les débris, et y gagne en expérience.'; } },
+    { l: 'Encaisser', go: () => { S.hull -= 15; for (let k = 0; k < 2; k++) { const i = Math.random() * S.rh.length | 0; S.rh[i] = Math.max(0, S.rh[i] - 30); } return 'La coque encaisse ; deux salles sont touchées.'; } } ] },
+  { id: 'fievre', t: 'Fièvre à bord', d: () => 'Un virus se propage dans l\'équipage.', ch: [
+    { l: 'Soigner (infirmerie active)', ok: () => workers('med') > 0, go: () => 'L\'infirmerie enraye l\'épidémie.' },
+    { l: 'Quarantaine', go: () => { S.crew.forEach(cr => cr.fat = Math.min(100, cr.fat + 40)); S.grief += 8; return 'Quarantaine : tout le monde est épuisé.'; } },
+    { l: 'Ignorer', go: () => { S.crew.forEach(cr => cr.hp -= 30); return 'La fièvre frappe tout l\'équipage.'; } } ] },
+  { id: 'rancon', t: 'Transmission pirate', d: () => '« Payez, ou on vient vous ouvrir comme une boîte de conserve. »', ch: [
+    { l: 'Payer', cost: () => 30 * S.sector, ok: () => S.scrap >= 30 * S.sector, go: () => { S.scrap -= 30 * S.sector; return 'Les pirates encaissent et disparaissent.'; } },
+    { l: 'Refuser', go: () => { spawnWave(); return 'Ils arrivent.'; } } ] },
+  { id: 'anomalie', t: 'Anomalie spatiale', d: () => 'Une distorsion lumineuse, fascinante, pulse devant l\'étrave.', ch: [
+    { l: 'L\'étudier', go: () => { S.crew.forEach(cr => { const k = Object.keys(SKILLN)[Math.random() * 10 | 0]; cr.xp[k] = (cr.xp[k] || 0) + 90; cr.fat = Math.min(100, cr.fat + 30); }); return 'Découvertes ! Chacun progresse dans une compétence, mais tout le monde est épuisé.'; } },
+    { l: 'S\'éloigner', go: () => 'Prudence est mère de sûreté.' } ] },
+  { id: 'fete', t: 'Anniversaire à bord', d: () => `${S.evName} fête son anniversaire.`, ch: [
+    { l: 'Faire la fête (−10♣)', ok: () => S.food >= 10, go: () => { S.food -= 10; S.cheer = Math.min(30, S.cheer + 25); return 'Quelle fête ! Le moral remonte en flèche.'; } },
+    { l: 'Pas le temps', go: () => { S.grief += 5; return 'Ambiance morose à bord.'; } } ] },
+  { id: 'conteneur', t: 'Conteneur dérivant', d: () => 'Un conteneur de fret flotte, scellé.', ch: [
+    { l: 'Le remorquer', go: () => { S.food += 20; S.fuel += 3; return 'Rations et carburant : +20♣ +3▲.'; } },
+    { l: 'Le désosser', go: () => { S.scrap += 20; S.parts += 1; return '+20⚙ +1⚒.'; } } ] },
+];
+function triggerEvent() {
+  const ev = EVENTS[Math.random() * EVENTS.length | 0];
+  S.event = ev.id; S.evName = S.crew.length ? anyCrew().name : 'Quelqu\'un';
+  log(`Événement : ${ev.t}. Réponds dans NAV ou dans le plan.`); glitch = Math.max(glitch, 0.2);
+}
+
+// ---------- Progression hors ligne ----------
+function fmtDur(s) { const h = Math.floor(s / 3600), m = Math.round(s % 3600 / 60); return h ? `${h} h ${String(m).padStart(2, '0')}` : `${m} min`; }
+function offline() {
+  if (ROLE !== 'ship' || !S.lastSave) return;
+  const sec = Math.min(4 * 3600, (Date.now() - S.lastSave) / 1000);
+  if (sec < 60) return;
+  // production estimée à 60 % : l'équipage alterne travail et repos
+  const P = type => S.crew.filter(cr => working(cr) && S.rooms[cr.room] === type).reduce((s, cr) => s + eff(cr, type) * lvMul(cr.room) * roomOK(cr.room), 0) * 0.6;
+  const g = { ore: P('mining') * 2.2 * S.lv.laser * 0.5 * sec };
+  const eat = S.crew.reduce((s, cr) => s + (cr.trait === 'frugal' ? 0.5 : 1), 0) * 0.02;
+  g.food = (P('galley') * 0.12 - eat) * sec;
+  S.ore += g.ore;
+  const ro = Math.min(S.ore, P('refinery') * 0.5 * sec); S.ore -= ro; g.fuel = ro * 0.2;
+  const ws = Math.min(S.scrap, P('workshop') * 0.4 * sec); S.scrap -= ws; g.parts = ws * 0.12;
+  S.food = Math.max(0, S.food + g.food); S.fuel += g.fuel; S.parts += g.parts;
+  S.crew.forEach(cr => { if (working(cr)) cr.xp[S.rooms[cr.room]] = (cr.xp[S.rooms[cr.room]] || 0) + sec * 0.3; cr.fat = 0; });
+  const f = (v, k) => v >= 1 ? `+${Math.floor(v)}${RESI[k]}` : v <= -1 ? `${Math.ceil(v)}${RESI[k]}` : '';
+  log(`Pendant ton absence (${fmtDur(sec)}) : ${[f(g.ore, 'ore'), f(g.fuel, 'fuel'), f(g.food, 'food'), f(g.parts, 'parts')].filter(Boolean).join(' ') || 'rien de neuf'}.`);
+}
+offline();
+
+// ---------- Simulation ----------
+function update(dt) {
+  t += dt; shake = Math.max(0, shake - dt); glitch = Math.max(0, glitch - dt); shieldHit = Math.max(0, shieldHit - dt);
+  if (Math.random() < 0.003) glitch = 0.06 + Math.random() * 0.12;
+  manualCd -= dt;
+  const tr = T(), R = tr.room;
+  // le vaisseau rejoint le centre de sa fenêtre quand on la déplace
+  const st = shipTarget(), kf = Math.min(1, dt * 6);
+  ship = [ship[0] + (st[0] - ship[0]) * kf, 0, ship[2] + (st[2] - ship[2]) * kf];
+
+  // ----- équipage : décision, déplacement, travail, besoins -----
+  const wr = worstRoom(), hasQ = nRooms('quarters') > 0, jov = S.crew.filter(cr => cr.trait === 'jovial').length;
+  for (const cr of S.crew) {
+    const tm = cr.trait;
+    if (cr.resting) { if (cr.fat < 25 && cr.hp > hpMax(cr) * 0.45) cr.resting = false; }
+    else if (cr.fat >= 95 || cr.hp < 25) { cr.resting = true; if (cr.fat >= 95) log(`${cr.name} s'effondre de fatigue et part se reposer.`); }
+    let task = 'rest', dest = restSlot(cr);
+    const bo = boarders[0];
+    if (bo && !cr.resting && cr.hp > 30 && (!working(cr) || S.rooms[cr.room] === 'guns' || cr.room === bo.slot)) { task = 'fight'; dest = bo.slot; }
+    else if (cr.resting || cr.mor < 10) task = 'rest';
+    else if (working(cr)) { dest = cr.room; task = S.fire[dest] > 0 || S.breach[dest] > 0 || S.rh[dest] < 50 ? 'repair' : 'work'; }
+    else if (wr >= 0) { task = 'repair'; dest = wr; }
+    cr.task = task; cr.dest = dest;
+
+    const s = tr.slots[dest];
+    cr.wt -= dt;
+    if (cr.wt <= 0 || Math.abs(cr.tx - s.x) > R.w / 2 - 3 || Math.abs(cr.tz - s.z) > R.d / 2 - 3) {
+      cr.tx = s.x + (Math.random() - 0.5) * (R.w - 9); cr.tz = s.z + (Math.random() - 0.5) * (R.d - 9); cr.wt = 2 + Math.random() * 4;
+    }
+    const dx = cr.tx - cr.x, dz = cr.tz - cr.z, d = Math.hypot(dx, dz);
+    cr.moving = d > 0.3;
+    if (cr.moving) { const sp = Math.min(d, 16 * (tm === 'vif' ? 1.5 : 1) * (task === 'fight' || task === 'repair' ? 1.4 : 1) * dt); cr.x += dx / d * sp; cr.z += dz / d * sp; cr.face = Math.atan2(-dz, dx); }
+    // dans une salle : on descend au fond ; entre deux salles : on marche sur la coque
+    cr.in = tr.slots.findIndex(q => Math.abs(cr.x - q.x) < R.w / 2 - 0.5 && Math.abs(cr.z - q.z) < R.d / 2 - 0.5);
+    const ty = cr.in >= 0 ? tr.slots[cr.in].y - R.h : s.y;
+    cr.y += (ty - cr.y) * Math.min(1, dt * 10);
+
+    const learn = tm === 'apprenti' ? 1.6 : 1, tire = tm === 'infatigable' ? 0.5 : 1;
+    if (cr.in === dest) {
+      if (task === 'work') { const k = S.rooms[dest]; cr.xp[k] = (cr.xp[k] || 0) + dt * learn; cr.fat += 0.3 * dt * tire; }
+      else if (task === 'repair') {
+        const e = eff(cr, 'repair');
+        if (S.fire[dest] > 0) S.fire[dest] = Math.max(0, S.fire[dest] - 0.12 * e * dt);
+        else if (S.breach[dest] > 0) { S.breach[dest] = Math.max(0, S.breach[dest] - 0.07 * e * dt); if (!S.breach[dest]) log(`Brèche colmatée : ${rname(dest)}.`); }
+        else if (S.rh[dest] < 100 && S.scrap > 0) { S.rh[dest] = Math.min(100, S.rh[dest] + 5 * e * dt); S.scrap = Math.max(0, S.scrap - 0.04 * e * dt); }
+        cr.xp.repair = (cr.xp.repair || 0) + dt * learn; cr.fat += 0.4 * dt * tire;
+      } else if (task === 'fight') { cr.xp.guns = (cr.xp.guns || 0) + dt * 0.5 * learn; cr.fat += 0.5 * dt * tire; }
+      else { cr.fat -= (S.rooms[dest] === 'quarters' ? 2.5 : 0.8) * dt; cr.hp = Math.min(hpMax(cr), cr.hp + 1.5 * dt); }
+    }
+    cr.fat = Math.max(0, Math.min(100, cr.fat));
+    if (cr.in >= 0) cr.hp -= (S.fire[cr.in] * 3 + (S.breach[cr.in] > 0 ? 1.5 : 0)) * dt;
+    const goal = 60 + (hasQ ? 10 : 0) + (S.food > 0 ? 0 : -35) + (cr.fat > 80 ? -15 : 0) + (cr.hp < 40 ? -10 : 0) + S.cheer - S.grief + jov * 10;
+    cr.mor += (Math.max(0, Math.min(100, goal)) - cr.mor) * Math.min(1, 0.04 * dt);
+  }
+
+  // ----- production et besoins -----
+  const eng = workers('engine'), med = workers('med');
+  const breaches = S.breach.filter(b => b > 0).length;
+  S.o2 = Math.min(100, S.o2 + (1.0 + eng * 1.6 - S.crew.length * 0.4 - breaches * 3) * dt);
+  if (S.o2 <= 0) { S.o2 = 0; S.crew.forEach(cr => cr.hp -= 3 * dt); if (Math.random() < dt * 0.3) log('Manque d\'oxygène ! Machinerie et colmatage des brèches.'); }
+  if (S.hull < hullMax() && eng > 0 && S.scrap > 0) { const rep = Math.min(hullMax() - S.hull, eng * 0.8 * dt); S.hull += rep; S.scrap = Math.max(0, S.scrap - rep * 0.3); }
+  if (med > 0) { const w = S.crew.filter(cr => cr.hp < hpMax(cr)).sort((a, b) => a.hp - b.hp)[0]; if (w) w.hp = Math.min(hpMax(w), w.hp + med * 5 * dt); }
+  const eat = S.crew.reduce((s, cr) => s + (cr.trait === 'frugal' ? 0.5 : 1), 0) * 0.02;
+  S.food += (workers('galley') * 0.12 - eat) * dt;
+  if (S.food <= 0) { S.food = 0; S.crew.forEach(cr => cr.hp -= 0.3 * dt); if (Math.random() < dt * 0.05) log('Plus de rations ! L\'équipage a faim.'); }
+  const ro = Math.min(S.ore, workers('refinery') * 0.5 * dt); S.ore -= ro; S.fuel += ro * 0.2;
+  const ws = Math.min(S.scrap, workers('workshop') * 0.4 * dt); S.scrap -= ws; S.parts += ws * 0.12;
+  const shp = workers('shield');
+  S.smax = S.node === 'nebuleuse' ? 0 : Math.floor(shp * 1.5);
+  S.shield = Math.min(S.smax, S.shield + shp * 0.2 * dt);
+  S.cheer = Math.max(0, S.cheer - dt * 0.15); S.grief = Math.max(0, S.grief - dt * 0.1);
+  for (const cr of S.crew.filter(cr => cr.hp <= 0)) { log(`${cr.name} est mort(e).`); burst(add(ship, [cr.x, cr.y + 4, cr.z]), '255,60,60', 10, 20); glitch = 0.3; S.grief = Math.min(40, S.grief + 20); }
+  S.crew = S.crew.filter(cr => cr.hp > 0);
+  // vaisseau sans équipage : un(e) naufragé(e) finit toujours par être recueilli(e)
+  if (!S.crew.length) { rescueT -= dt; if (rescueT <= 0) { const cr = newCrew(T().bridge); placeCrew(cr); S.crew.push(cr); rescueT = 8; log(`Vaisseau à la dérive... ${cr.name} (${TRAITS[cr.trait].n}), naufragé(e), prend les commandes.`); } } else rescueT = 8;
+
+  // ----- incendies et brèches -----
+  tr.slots.forEach((s, i) => {
+    if (S.fire[i] > 0) {
+      S.fire[i] = Math.min(1, S.fire[i] + 0.04 * dt);
+      if (S.breach[i] > 0) S.fire[i] = Math.max(0, S.fire[i] - 0.5 * dt);   // le vide étouffe les flammes
+      S.rh[i] = Math.max(0, S.rh[i] - 2.5 * S.fire[i] * dt); S.hull -= 0.3 * S.fire[i] * dt;
+      if (S.fire[i] > 0.6 && Math.random() < 0.03 * dt) {
+        let j = -1, bd = 1e9; tr.slots.forEach((q, k) => { const dd = Math.hypot(q.x - s.x, q.z - s.z); if (k !== i && dd < bd) { bd = dd; j = k; } });
+        if (j >= 0 && !S.fire[j]) { S.fire[j] = 0.2; log(`Le feu se propage : ${rname(j)} !`); }
+      }
+      if (Math.random() < dt * 20 * S.fire[i]) burst(add(slotW(i), [(Math.random() - 0.5) * R.w * 0.6, 2, (Math.random() - 0.5) * R.d * 0.6]), '255,120,30', 1, 15);
+    }
+    if (S.breach[i] > 0 && Math.random() < dt * 15) burst(add(slotW(i), [0, 3, 0]), '180,220,255', 1, 35);
+  });
+  if (S.hull <= 0) shipDown();
+
+  // ----- astéroïdes, épaves -----
+  const rich = S.node === 'riche';
+  astT -= dt; if (astT <= 0 && asteroids.length < (rich ? 6 : 4)) { spawnAsteroid(); astT = (rich ? 2 : 4) + Math.random() * 4; }
+  const miners = workers('mining');
+  // minage automatique : les mineurs choisissent l'astéroïde visible le plus proche
+  if (!target && miners > 0 && asteroids.length) {
+    target = asteroids.filter(a => { const q = project([a.x, a.y, a.z]); return q[0] > 0 && q[0] < VW && q[1] > 0 && q[1] < VH; })
+      .sort((a, b) => Math.hypot(a.x - ship[0], a.z - ship[2]) - Math.hypot(b.x - ship[0], b.z - ship[2]))[0] || null;
+  }
+  for (const a of asteroids) {
+    a.x += a.vx * dt; a.z += a.vz * dt; a.rot += a.vr * dt; a.flash -= dt;
+    if (a === target && miners > 0) { a.hp -= miners * 2.5 * S.lv.laser * dt; if (Math.random() < dt * 25) burst([a.x, a.y, a.z], '255,200,90', 1, 30); }
+  }
+  for (const a of asteroids.filter(a => a.hp <= 0)) { const gain = Math.round(a.max * 0.9 * (rich ? 1.5 : 1)); S.ore += gain; log(`+${gain}⛏`); burst([a.x, a.y, a.z], '200,160,110', 26, 50); }
+  const gone = (p, m) => { const q = project(p); return q[1] > VH + m || q[0] < -400 || q[0] > VW + 400 || q[1] < -600; };
+  for (const a of asteroids) if (a.hp <= 0 || gone([a.x, a.y, a.z], 40)) { a.dead = true; freeMesh(a.mesh); }
+  asteroids = asteroids.filter(a => !a.dead);
+  if (target && !asteroids.includes(target)) target = null;
+
+  wreckT -= dt * (S.node === 'cimetiere' ? 3 : 1);
+  if (!wreck && wreckT <= 0) { const p = unproject(40 + Math.random() * (VW - 80), -30, 0); wreck = { x: p[0], y: p[1], z: p[2], hp: 6 }; log('Épave détectée ! Clique dessus pour la fouiller.'); }
+  if (wreck) { const sp = 8 / zoom; wreck.x += leftDir[0] * sp * dt; wreck.z += leftDir[2] * sp * dt; if (gone([wreck.x, wreck.y, wreck.z], 30)) { wreck = null; wreckT = 30 + Math.random() * 30; } }
+
+  // ----- pirates -----
+  if (!enemies.length && S.node !== 'marchand') {
+    S.waveT -= dt * (S.node === 'pirate' ? 1.6 : S.node === 'nebuleuse' ? 0.6 : 1);
+    if (S.waveT <= 0) { spawnWave(); S.waveT = 45 + Math.random() * 20; }
+  }
+  const sp0 = project(ship);
+  for (const e of enemies) {
+    e.flash -= dt; e.ph += dt;
+    if (e.type === 'abordeur') {
+      const h = unproject(sp0[0] + 30, sp0[1] - 8, 8);
+      e.x += (h[0] - e.x) * Math.min(1, dt * 0.5); e.z += (h[2] - e.z) * Math.min(1, dt * 0.5);
+      if (Math.hypot(e.x - h[0], e.z - h[2]) < 12) { e.docked = true; board(2 + (S.sector >= 5 ? 1 : 0)); }
+    } else {
+      const h = unproject(VW * e.hsx, e.hsy + Math.sin(e.ph * 1.3) * 12, 8);
+      e.x += (h[0] - e.x) * Math.min(1, dt * 0.8); e.z += (h[2] - e.z) * Math.min(1, dt * 0.8);
+    }
+    e.ry = Math.atan2(ship[2] - e.z, -(ship[0] - e.x));
+    e.cool -= dt;
+    if (e.type !== 'abordeur' && e.cool <= 0 && project([e.x, e.y, e.z])[1] > 5) {
+      const si = Math.random() * tr.slots.length | 0, p = slotW(si), heavy = e.type === 'canonniere';
+      fire([e.x, e.y, e.z], [p[0] + (Math.random() - 0.5) * R.w * 0.6, p[1] + 4, p[2] + (Math.random() - 0.5) * R.d * 0.6], 1, false, heavy ? 110 : 140, { si, heavy });
+      const c = ETYPE[e.type].cool; e.cool = c[0] + Math.random() * (c[1] - c[0]);
+    }
+  }
+  enemies = enemies.filter(e => !e.docked);
+  const dShip = e => Math.hypot(e.x - ship[0], e.z - ship[2]);
+  const near = enemies.length ? enemies.reduce((a, b) => (dShip(a) < dShip(b) ? a : b)) : null;
+  const tw = turretW();
+  const want = near ? Math.atan2(-(near.z - tw[2]), near.x - tw[0]) : Math.sin(t * 0.4) * 0.4;
+  let da = want - turretAng; while (da > Math.PI) da -= TAU; while (da < -Math.PI) da += TAU;
+  turretAng += da * Math.min(1, dt * 6);
+  const gun = workers('guns'); autoCd -= dt;
+  if (gun > 0 && near && autoCd <= 0) { fire(turretTip(), [near.x, near.y, near.z], S.lv.guns, true, 280); autoCd = 2.2 / gun; }
+  for (const b of bullets) {
+    b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.life -= dt;
+    if (b.f) {
+      for (const e of enemies) if (Math.hypot(e.x - b.x, e.y - b.y, e.z - b.z) < 10) { e.hp -= b.dmg; e.flash = 0.1; b.dead = true; burst([b.x, b.y, b.z], '90,230,255', 6); break; }
+      if (b.life < -2) b.dead = true;
+    } else if (b.life <= 0) { b.dead = true; hitShip(b); }
+  }
+  bullets = bullets.filter(b => !b.dead);
+  const loot = S.node === 'pirate' ? 1.5 : 1;
+  for (const e of enemies.filter(e => e.hp <= 0)) {
+    const s = Math.round(4 * S.sector * loot * (e.type === 'canonniere' ? 2 : 1)); S.scrap += s; S.ore += 2 * S.sector;
+    let m = `${ETYPE[e.type].n} détruit(e). +${s}⚙`;
+    if (Math.random() < 0.25) { S.parts += 1; m += ' +1⚒'; }
+    burst([e.x, e.y, e.z], '255,130,40', 34, 70); shake = 0.2; log(m);
+  }
+  const had = enemies.length; enemies = enemies.filter(e => e.hp > 0);
+  if (had && !enemies.length) { log('Vague repoussée !'); bullets = bullets.filter(b => b.f); S.cheer = Math.min(30, S.cheer + 8); }
+
+  // ----- pirates à bord -----
+  for (const b of boarders) {
+    const i = b.slot;
+    S.rh[i] = Math.max(0, S.rh[i] - 2.5 * dt);
+    const def = S.crew.filter(cr => cr.in === i);
+    b.cd -= dt;
+    if (b.cd <= 0 && def.length) { const v = def[Math.random() * def.length | 0]; v.hp -= 8 + S.sector * 1.5; b.cd = 1.4; burst(add(ship, [v.x, v.y + 4, v.z]), '255,60,60', 4, 15); }
+    b.hp -= def.reduce((sum, cr) => sum + eff(cr, 'guns') * (cr.task === 'fight' ? 8 : 4), 0) * dt;
+    if (S.rh[i] <= 0 && Math.random() < dt * 0.3) b.slot = Math.random() * tr.slots.length | 0;
+    // déambulation dans la salle
+    const sd = tr.slots[b.slot];
+    if (Math.random() < dt * 0.5 || Math.abs(b.tx - sd.x) > R.w / 2) { b.tx = sd.x + (Math.random() - 0.5) * (R.w - 9); b.tz = sd.z + (Math.random() - 0.5) * (R.d - 9); }
+    const dx = b.tx - b.x, dz = b.tz - b.z, d = Math.hypot(dx, dz);
+    b.moving = d > 0.3; if (b.moving) { const st2 = Math.min(d, 14 * dt); b.x += dx / d * st2; b.z += dz / d * st2; b.face = Math.atan2(-dz, dx); }
+    b.in = tr.slots.findIndex(q => Math.abs(b.x - q.x) < R.w / 2 - 0.5 && Math.abs(b.z - q.z) < R.d / 2 - 0.5);
+    b.y = (b.in >= 0 ? tr.slots[b.in].y : sd.y) - R.h;
+  }
+  for (const b of boarders.filter(b => b.hp <= 0)) { const s = 6 * S.sector; S.scrap += s; S.cheer = Math.min(30, S.cheer + 5); log(`Pirate maîtrisé à bord. +${s}⚙`); burst(add(ship, [b.x, b.y + 4, b.z]), '255,60,60', 12, 20); }
+  boarders = boarders.filter(b => b.hp > 0);
+
+  // ----- événements -----
+  if (!S.event && !enemies.length && !boarders.length) { S.evT -= dt; if (S.evT <= 0) { triggerEvent(); S.evT = 150 + Math.random() * 150; } }
+
+  for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.vx *= 0.95; p.vy *= 0.95; p.vz *= 0.95; p.l -= dt * 1.3; }
+  parts = parts.filter(p => p.l > 0);
+}
+
+// ---------- Interaction dans les vues 3D ----------
+const view = document.getElementById('view'), tip = document.getElementById('tip'), drop = document.getElementById('drop');
+function slotAt(mx, my) {
+  const tr = T(), R = tr.room;
+  let best = -1, bd = 1e9;
+  tr.slots.forEach((s, i) => {
+    const p = slotW(i), cs = [];
+    for (const dx of [-1, 1]) for (const dz of [-1, 1]) for (const dy of [-R.h, 0]) cs.push(project([p[0] + dx * R.w / 2, p[1] + dy, p[2] + dz * R.d / 2]));
+    const x0 = Math.min(...cs.map(c => c[0])), x1 = Math.max(...cs.map(c => c[0])), y0 = Math.min(...cs.map(c => c[1])), y1 = Math.max(...cs.map(c => c[1]));
+    if (mx >= x0 && mx <= x1 && my >= y0 && my <= y1) { const c = project(p), d = Math.hypot(c[0] - mx, c[1] - my); if (d < bd) { bd = d; best = i; } }
+  });
+  return best;
+}
+function pick(mx, my) {
+  const near = (p, r) => { const a = project(p); return Math.hypot(a[0] - mx, a[1] - my) < r; };
+  for (const e of enemies) if (near([e.x, e.y, e.z], 14)) return ['enemy', e];
+  if (wreck && near([wreck.x, wreck.y, wreck.z], 18)) return ['wreck', wreck];
+  for (const a of asteroids) if (near([a.x, a.y, a.z], a.r * zoom + 6)) return ['ast', a];
+  for (const b of boarders) if (near(add(ship, [b.x, b.y + 4, b.z]), 6)) return ['boarder', b];
+  for (const cr of S.crew) if (near(add(ship, [cr.x, cr.y + 4, cr.z]), 5)) return ['crew', cr];
+  const si = slotAt(mx, my); if (si >= 0) return ['slot', si];
+  return null;
+}
+const idleCrew = () => S.crew.find(cr => !working(cr));
+const TASKN = { work: 'au poste', repair: 'répare', rest: 'repos', fight: 'combat' };
+function updateTip() {
+  if (ROLE === 'plan') return;
+  const p = mouse.x < 0 ? null : pick(mouse.x, mouse.y);
+  hoverSlot = p && p[0] === 'slot' ? p[1] : -1;
+  if (!p) { tip.style.display = 'none'; return; }
+  let s;
+  if (p[0] === 'enemy') s = `${ETYPE[p[1].type || 'chasseur'].n} · ${Math.ceil(p[1].hp)} PV · clic = tirer`;
+  else if (p[0] === 'wreck') s = `Épave · clic ×${p[1].hp} pour fouiller`;
+  else if (p[0] === 'ast') s = `Astéroïde · ${Math.ceil(p[1].hp)} · clic = miner`;
+  else if (p[0] === 'boarder') s = `Pirate à bord · ${Math.ceil(p[1].hp)} PV · clic = tirer`;
+  else if (p[0] === 'crew') { const cr = p[1]; s = `${cr.name} · ${working(cr) ? ROOMDEF[S.rooms[cr.room]].role : 'sans poste'} · ${TASKN[cr.task]} · ${Math.ceil(cr.hp)} PV`; }
+  else {
+    const i = p[1], ty = S.rooms[i];
+    if (!ty) s = 'Emplacement libre · clic = construire';
+    else s = `${ROOMDEF[ty].label} niv.${S.rl[i]} · ${Math.round(S.rh[i])} %` + (ty === 'quarters' ? '' : ` · ${occ(i)}/${capOf(i)}` + (occ(i) < capOf(i) && idleCrew() ? ' · clic = affecter' : ''));
+  }
+  tip.textContent = s; tip.style.display = 'block';
+  tip.style.left = Math.min(VW - tip.offsetWidth - 2, mouse.x + 10) + 'px'; tip.style.top = Math.max(0, mouse.y - 16) + 'px';
+}
+view.addEventListener('mousemove', ev => { const b = view.getBoundingClientRect(); mouse.x = ev.clientX - b.left; mouse.y = ev.clientY - b.top; });
+view.addEventListener('mouseleave', () => { mouse.x = mouse.y = -99; });
+glc.addEventListener('pointerdown', ev => {
+  const b = view.getBoundingClientRect(); mouse.x = ev.clientX - b.left; mouse.y = ev.clientY - b.top;
+  // une caméra secondaire transmet le clic, en coordonnées du bureau, à la fenêtre du vaisseau
+  if (ROLE === 'view') { if (chan) chan.postMessage({ click: [mouse.x + camX, mouse.y + camY] }); return; }
+  handleClick(mouse.x, mouse.y);
+});
+function handleClick(mx, my) {
+  const p = pick(mx, my);
+  if (tab && !(p && p[0] === 'slot' && !S.rooms[p[1]])) setTab(null);
+  if (!p) return;
+  if (p[0] === 'enemy') { if (manualCd > 0) return; fire(turretTip(), [p[1].x, p[1].y, p[1].z], 2 * S.lv.guns, true, 400); manualCd = 0.7; }
+  else if (p[0] === 'ast') { const a = p[1]; target = a; a.hp -= 1 + S.lv.laser; a.flash = 0.08; S.ore += 1; burst([a.x, a.y, a.z], '255,220,150', 6, 30); }
+  else if (p[0] === 'boarder') { const b = p[1]; b.hp -= 3 * S.lv.guns; burst(add(ship, [b.x, b.y + 4, b.z]), '120,230,255', 5, 15); }
+  else if (p[0] === 'wreck') {
+    wreck.hp--; burst([wreck.x, wreck.y, wreck.z], '120,255,140', 8, 30);
+    if (wreck.hp <= 0) {
+      const s = 10 * S.sector + (Math.random() * 10 | 0), fd = 6 + (Math.random() * 8 | 0); S.scrap += s; S.food += fd;
+      let m = `Épave fouillée : +${s}⚙ +${fd}♣`;
+      if (Math.random() < 0.4) { S.fuel += 2; m += ' +2▲'; }
+      if (Math.random() < 0.3) { S.parts += 1; m += ' +1⚒'; }
+      if (Math.random() < 0.35 && S.crew.length < crewCap()) { const cr = newCrew(-1); placeCrew(cr); S.crew.push(cr); m += `. Survivant(e) : ${cr.name} (${TRAITS[cr.trait].n}) !`; }
+      log(m); burst([wreck.x, wreck.y, wreck.z], '150,160,180', 26, 50); wreck = null; wreckT = 35 + Math.random() * 30;
+    }
+  } else if (p[0] === 'slot') {
+    const i = p[1], ty = S.rooms[i];
+    if (!ty) { buildSlot = i; tab = null; setTab('build'); }
+    else if (ty !== 'quarters' && occ(i) < capOf(i)) { const cr = idleCrew(); if (cr) { cr.room = i; log(`${cr.name} affecté(e) : ${ROOMDEF[ty].role}`); } }
+  }
+}
+
+// ---------- Actions (communes à la fenêtre du vaisseau et au plan) ----------
+const RES_KEYS = ['ore', 'scrap', 'fuel', 'food', 'parts'];
+const canPay = c => RES_KEYS.every(k => (c[k] || 0) <= S[k]);
+const pay = c => RES_KEYS.forEach(k => S[k] -= c[k] || 0);
+const fmt = c => RES_KEYS.filter(k => c[k]).map(k => `${c[k]}${RESI[k]}`).join(' ');
+const scale = (c, f) => ({ ore: Math.round((c.ore || 0) * f), scrap: Math.round((c.scrap || 0) * f) });
+const roomCost = ty => scale(ROOMDEF[ty].cost, 1.6 ** nRooms(ty) * (1 + S.tier * 0.3));
+const upgCost = i => ({ parts: (S.rl[i] || 1) === 1 ? 3 + 2 * S.tier : 8 + 4 * S.tier });
+const lvCost = {
+  laser: () => ({ ore: Math.round(25 * 1.6 ** (S.lv.laser - 1)) }),
+  guns:  () => ({ ore: Math.round(20 * 1.6 ** (S.lv.guns - 1)), scrap: Math.round(10 * 1.6 ** (S.lv.guns - 1)) }),
+  hull:  () => ({ scrap: Math.round(20 * 1.7 ** (S.lv.hull - 1)) }),
+};
+const LVN = { laser: 'Laser', guns: 'Canons', hull: 'Blindage' };
+const recruitCost = () => ({ scrap: Math.round((25 + S.crew.length * 10) * (S.node === 'marchand' ? 0.6 : 1)) });
+const TRADES = {
+  fuel:  { l: '5▲',  c: { scrap: 25 }, g: () => S.fuel += 5 },
+  food:  { l: '12♣', c: { scrap: 15 }, g: () => S.food += 12 },
+  parts: { l: '2⚒',  c: { ore: 40 },   g: () => S.parts += 2 },
+  sell:  { l: '12⚙', c: { ore: 30 },   g: () => S.scrap += 12 },
+};
+const canJump = () => workers('bridge') > 0 && !enemies.length && !boarders.length;
+function evolve() {
+  const old = TIERS[S.tier], next = TIERS[S.tier + 1];
+  const map = {}, rooms = new Array(next.slots.length).fill(null), rl = new Array(next.slots.length).fill(1);
+  rooms[next.bridge] = 'bridge'; map[old.bridge] = next.bridge; rl[next.bridge] = S.rl[old.bridge] || 1;
+  let j = 0;
+  S.rooms.forEach((ty, i) => {
+    if (!ty || ty === 'bridge') return;
+    while (j < rooms.length && rooms[j]) j++;
+    if (j < rooms.length) { rooms[j] = ty; rl[j] = S.rl[i] || 1; map[i] = j; }
+  });
+  S.tier++; S.rooms = rooms; S.rl = rl; S.rh = rooms.map(() => 100); S.fire = rooms.map(() => 0); S.breach = rooms.map(() => 0);
+  boarders = []; layout();
+  S.crew.forEach(cr => { cr.room = cr.room >= 0 && map[cr.room] != null ? map[cr.room] : -1; placeCrew(cr); });
+  S.hull = hullMax(); S.food += 20; glitch = 1.5; shake = 0.8;
+  log(`REFONTE TERMINÉE : ${next.name}, ${next.nod}.`);
+}
+function doAction(a, d) {
+  const cr = d.i ? crewById(d.i) : null;
+  if (a === 'role' && cr) {
+    const opts = [-1, ...S.rooms.map((ty, i) => i).filter(i => S.rooms[i] && S.rooms[i] !== 'quarters')];
+    let k = opts.indexOf(working(cr) ? cr.room : -1);
+    for (let n = 0; n < opts.length; n++) { k = (k + 1) % opts.length; if (opts[k] === -1 || occ(opts[k]) < capOf(opts[k])) break; }
+    cr.room = opts[k];
+  }
+  if (a === 'assign' && cr) { const r = +d.r; if (r < 0 || (S.rooms[r] && S.rooms[r] !== 'quarters' && (occ(r) < capOf(r) || cr.room === r))) cr.room = r; }
+  if (a === 'recruit') { const rc = recruitCost(); if (canPay(rc) && S.crew.length < crewCap()) { pay(rc); const c = newCrew(-1); placeCrew(c); S.crew.push(c); log(`${c.name} (${TRAITS[c.trait].n}) rejoint l'équipage.`); } }
+  if (a === 'up') { const cc = lvCost[d.k](); if (canPay(cc)) { pay(cc); S.lv[d.k]++; if (d.k === 'hull') S.hull = hullMax(); log(`${LVN[d.k]} amélioré(e).`); } }
+  if (a === 'upg') { const i = +d.s, c = upgCost(i); if (S.rooms[i] && S.rl[i] < 3 && canPay(c)) { pay(c); S.rl[i]++; log(`${rname(i)} passe au niveau ${S.rl[i]}.`); } }
+  if (a === 'evolve') { const ec = EVOLVE[S.tier + 1]; if (ec && canPay(ec)) { pay(ec); evolve(); } }
+  if (a === 'build') { const ty = d.k, s = +d.s, rc = roomCost(ty); if (canPay(rc) && s >= 0 && !S.rooms[s]) { pay(rc); S.rooms[s] = ty; S.rl[s] = 1; S.rh[s] = 100; glitch = 0.3; log(`${ROOMDEF[ty].label} construite.`); if (ROLE === 'ship' && tab) setTab(null); } }
+  if (a === 'jump') {
+    const c = S.next[+d.j];
+    if (c && S.fuel >= c.cost && canJump()) {
+      S.fuel -= c.cost; S.sector++; S.node = c.type; S.next = genChoices();
+      asteroids.forEach(x => freeMesh(x.mesh)); asteroids = []; target = null; wreck = null; glitch = 1.2; shake = 0.6;
+      S.waveT = c.type === 'pirate' ? 20 : 40;
+      log(`Saut effectué. Secteur ${S.sector} : ${NODES[c.type].n}.`);
+      if (c.type === 'signal') triggerEvent();
+    }
+  }
+  if (a === 'trade') { const tr = TRADES[d.k]; if (tr && S.node === 'marchand' && canPay(tr.c)) { pay(tr.c); tr.g(); } }
+  if (a === 'ev') {
+    const ev = EVENTS.find(e => e.id === S.event), c = ev && ev.ch[+d.k];
+    if (c && (!c.ok || c.ok())) { S.event = null; log(c.go()); }
+  }
+  if (a === 'cell') S.cell = +d.k;
+  if (a === 'fx') S.fx[d.k] = +d.v;
+  if (a === 'reset') { localStorage.removeItem('voiddrift5'); localStorage.removeItem('voiddrift4'); saveT = 1e9; location.reload(); }
+}
+
+// ---------- Panneaux d'interface (menu déroulant du vaisseau et fenêtre Plan) ----------
+function bar(v, max, n = 10) { const k = Math.max(0, Math.min(n, Math.round(v / max * n))); return '█'.repeat(k) + '░'.repeat(n - k); }
+const btn = (label, attrs, ok = true, extra = '') => `<span class="btn ${ok ? '' : 'off'}" ${attrs} ${extra}>${label}</span>`;
+const resLine = () =>
+  `<span class="ore">⛏${Math.floor(S.ore)}</span><span class="scr">⚙${Math.floor(S.scrap)}</span><span style="color:#f8c">▲${Math.floor(S.fuel)}</span>` +
+  `<span style="color:#9e6">♣${Math.floor(S.food)}</span><span style="color:#eb8">⚒${Math.floor(S.parts)}</span>` +
+  (S.o2 < 60 ? `<span class="o2" style="color:${S.o2 < 25 ? '#f55' : ''}">O₂${Math.round(S.o2)}%</span>` : '') +
+  `<span class="hul">◈${Math.ceil(S.hull)}/${hullMax()}</span>` + (S.smax ? `<span style="color:#6cf">◎${Math.floor(S.shield)}/${S.smax}</span>` : '') +
+  `<span>☺${S.crew.length}/${crewCap()}</span>` +
+  (boarders.length ? `<span style="color:#f44">⚔ ABORDAGE</span>` : enemies.length ? `<span style="color:#f66">⚠ COMBAT</span>` : S.node === 'marchand' ? `<span class="wav">☮ comptoir</span>` : `<span class="wav">⚠${Math.ceil(S.waveT)}s</span>`) +
+  `<span class="sec">S${S.sector}</span>`;
+function crewRow(cr) {
+  const w = working(cr), lbl = w ? ROOMDEF[S.rooms[cr.room]].role : 'Sans poste', col = w ? ROOMDEF[S.rooms[cr.room]].col : [140, 150, 160];
+  return `<div class="row">${btn(cr.name.padEnd(6, ' '), `data-a="sel" data-k="crew" data-i="${cr.id}"`)}` +
+    `${btn(lbl.padEnd(11, ' '), `data-a="role" data-i="${cr.id}"`, true, `style="color:rgb(${col})"`)}` +
+    `<span class="hp" style="color:${cr.hp < 40 ? '#f55' : '#7c9'}">${bar(cr.hp, hpMax(cr), 6)}</span>` +
+    `<span class="dim">${TASKN[cr.task] || ''}${cr.fat > 80 ? ' · épuisé' : ''}${cr.mor < 30 ? ' · moral bas' : ''}</span></div>`;
+}
+function panelHTML(tb) {
+  let h = '';
+  if (S.event && tb === 'nav') h += eventHTML();
+  if (tb === 'crew') {
+    h += `<h4>Équipage <span class="dim">· moral moyen ${Math.round(S.crew.reduce((s, c) => s + c.mor, 0) / Math.max(1, S.crew.length))} · ♣ −${(S.crew.length * 0.02 * 60).toFixed(1)}/min</span></h4>`;
+    for (const cr of S.crew) h += crewRow(cr);
+    const rc = recruitCost();
+    h += `<div class="row">${btn(`+ Recruter ${fmt(rc)}`, 'data-a="recruit"', canPay(rc) && S.crew.length < crewCap())}<span class="dim">${S.crew.length >= crewCap() ? 'construis des quartiers' : ''}</span></div>` +
+      `<div class="dim">rôle = changer de poste · les sans-poste réparent et éteignent les feux</div>`;
+  } else if (tb === 'mod') {
+    const tr = T(), nx = TIERS[S.tier + 1];
+    h += `<h4>${tr.name} <span class="dim">· ${tr.nod}</span></h4>`;
+    for (const k of Object.keys(LVN)) { const c = lvCost[k](); h += `<div class="row"><span style="width:90px">${LVN[k]} niv.${S.lv[k]}</span>${btn(`▲ ${fmt(c)}`, `data-a="up" data-k="${k}"`, canPay(c))}</div>`; }
+    h += `<h4>Salles</h4>`;
+    S.rooms.forEach((ty, i) => {
+      if (!ty) { h += `<div class="row"><span class="dim" style="width:130px">${i + 1}. libre</span>${btn('construire', `data-a="sel" data-k="room" data-i="${i}"`)}</div>`; return; }
+      const c = upgCost(i);
+      h += `<div class="row"><span style="width:130px;color:rgb(${ROOMDEF[ty].col})">${i + 1}. ${ROOMDEF[ty].label} ${'★'.repeat(S.rl[i])}</span>` +
+        (S.rl[i] < 3 ? btn(`niv.${S.rl[i] + 1} ${fmt(c)}`, `data-a="upg" data-s="${i}"`, canPay(c)) : '<span class="dim">max</span>') + `</div>`;
+    });
+    if (nx) { const ec = EVOLVE[S.tier + 1]; h += `<div class="row" style="margin-top:4px">${btn(`⟁ Refonte : ${nx.name} ${fmt(ec)}`, 'data-a="evolve"', canPay(ec))}</div><div class="dim">${nx.nod} · ${nx.slots.length} salles</div>`; }
+    else h += `<div class="dim">Forme ultime atteinte.</div>`;
+  } else if (tb === 'nav') {
+    h += `<h4>Secteur ${S.sector} · ${NODES[S.node].n} <span class="dim">· ${NODES[S.node].d}</span></h4>`;
+    const why = !workers('bridge') ? 'pilote au poste requis' : enemies.length || boarders.length ? 'impossible en combat' : '';
+    h += `<div class="dim">Prochains sauts${why ? ' · ' + why : ''}</div>`;
+    S.next.forEach((c, i) => { h += `<div class="row">${btn(`» ${NODES[c.type].n.padEnd(18, ' ')} ${c.cost}▲`, `data-a="jump" data-j="${i}"`, S.fuel >= c.cost && canJump())}<span class="dim">${NODES[c.type].d}</span></div>`; });
+    if (S.node === 'marchand') {
+      h += `<h4>Comptoir</h4>`;
+      for (const [k, tr] of Object.entries(TRADES)) h += `<div class="row">${btn(`${fmt(tr.c).padEnd(5, ' ')} → ${tr.l}`, `data-a="trade" data-k="${k}"`, canPay(tr.c))}</div>`;
+      h += `<div class="dim">recrutement −40 % ici</div>`;
+    }
+    if (IS_DESK) h += `<h4>Fenêtres</h4><div class="row">${btn('▣ Plan du vaisseau', 'data-a="plan"')}${btn('+ Caméra', 'data-a="cam"')}</div>`;
+    h += `<div class="row" style="margin-top:4px">${btn('Réinitialiser la partie', 'data-a="reset"')}</div>`;
+  } else if (tb === 'fx') {
+    h += `<h4>Shader ASCII</h4><div class="row"><span style="width:62px">Finesse</span>${CELLS.map((cs, i) => btn(`${cs[0]}×${cs[1]}`, `data-a="cell" data-k="${i}"`, true, S.cell === i ? 'style="background:#8fe3"' : '')).join('')}</div>`;
+    for (const [k, o] of Object.entries(FXOPT))
+      h += `<div class="row"><span style="width:62px">${o.label}</span>${o.n.map((n, i) => btn(n, `data-a="fx" data-k="${k}" data-v="${i}"`, true, S.fx[k] === i ? 'style="background:#8fe3"' : '')).join('')}</div>`;
+  } else if (tb === 'build') {
+    h += `<h4>Construire · emplacement ${buildSlot + 1}</h4>`;
+    for (const ty of Object.keys(ROOMDEF)) {
+      if (ty === 'bridge') continue;
+      const rc = roomCost(ty);
+      h += `<div class="row">${btn(ROOMDEF[ty].label.padEnd(10, ' '), `data-a="build" data-k="${ty}" data-s="${buildSlot}"`, canPay(rc) && buildSlot >= 0 && !S.rooms[buildSlot], `style="color:rgb(${ROOMDEF[ty].col})"`)}<span>${fmt(rc)}</span><span class="dim">${ROOMDEF[ty].desc}</span></div>`;
+    }
+  } else if (tb === 'log') {
+    h += `<h4>Journal de bord</h4>` + S.journal.slice().reverse().map(l => `<div class="jl"><b>${l.slice(0, 5)}</b>${l.slice(5)}</div>`).join('');
+  } else if (tb === 'sel') h += selHTML();
+  return h;
+}
+function eventHTML() {
+  const ev = EVENTS.find(e => e.id === S.event); if (!ev) return '';
+  return `<div style="border:1px solid #fc6;padding:3px 5px;margin-bottom:5px"><h4 style="color:#fc6;margin:0">! ${ev.t}</h4><div style="color:#dde;margin:2px 0 4px">${ev.d()}</div>` +
+    ev.ch.map((c, i) => `<div class="row">${btn(c.l + (c.cost ? ` (${c.cost()}⚙)` : ''), `data-a="ev" data-k="${i}"`, !c.ok || c.ok())}</div>`).join('') + `</div>`;
+}
+let sel = null;   // fenêtre Plan : { k: 'crew'|'room', i }
+function selHTML() {
+  if (!sel) return '<div class="dim">Clique sur une salle ou sur un membre d\'équipage dans le plan.</div>';
+  if (sel.k === 'crew') {
+    const cr = crewById(sel.i); if (!cr) return '<div class="dim">Ce membre n\'est plus à bord.</div>';
+    let h = `<h4>${cr.name} <span class="dim">· ${TRAITS[cr.trait].n} : ${TRAITS[cr.trait].d}</span></h4>` +
+      `<div class="row"><span style="width:52px">Santé</span><span class="hp" style="color:${cr.hp < 40 ? '#f55' : '#7c9'}">${bar(cr.hp, hpMax(cr), 12)}</span><span class="dim">${Math.ceil(cr.hp)}</span></div>` +
+      `<div class="row"><span style="width:52px">Fatigue</span><span class="hp" style="color:#fb6">${bar(cr.fat, 100, 12)}</span><span class="dim">${cr.resting ? 'au repos' : ''}</span></div>` +
+      `<div class="row"><span style="width:52px">Moral</span><span class="hp" style="color:#c9f">${bar(cr.mor, 100, 12)}</span><span class="dim">${cr.mor < 10 ? 'en grève' : ''}</span></div>` +
+      `<div class="dim">${TASKN[cr.task]} · ${cr.dest >= 0 ? rname(cr.dest) : ''}</div><h4>Compétences</h4>`;
+    for (const [k, n] of Object.entries(SKILLN)) {
+      const l = lvl(cr, k), xp = cr.xp[k] || 0, nxt = 40 * (l + 1) ** 2;
+      if (!xp && k !== 'repair') continue;
+      h += `<div class="row"><span style="width:80px">${n}</span><span style="color:#fc6">${'★'.repeat(l)}${'☆'.repeat(5 - l)}</span><span class="dim">${l < 5 ? Math.floor(xp) + '/' + nxt : 'max'}</span></div>`;
+    }
+    h += `<h4>Affectation</h4><div class="row">${btn('Sans poste', `data-a="assign" data-i="${cr.id}" data-r="-1"`, true, !working(cr) ? 'style="background:#8fe3"' : '')}`;
+    S.rooms.forEach((ty, i) => { if (ty && ty !== 'quarters') h += btn(`${ROOMDEF[ty].label} ${occ(i)}/${capOf(i)}`, `data-a="assign" data-i="${cr.id}" data-r="${i}"`, cr.room === i || occ(i) < capOf(i), cr.room === i ? 'style="background:#8fe3"' : `style="color:rgb(${ROOMDEF[ty].col})"`); });
+    return h + '</div>';
+  }
+  const i = sel.i, ty = S.rooms[i];
+  if (!ty) { buildSlot = i; return panelHTML('build'); }
+  const D = ROOMDEF[ty];
+  let h = `<h4 style="color:rgb(${D.col})">${D.label} ${'★'.repeat(S.rl[i])} <span class="dim">· ${D.desc}</span></h4>` +
+    `<div class="row"><span style="width:52px">État</span><span class="hp" style="color:${S.rh[i] < 40 ? '#f55' : '#7c9'}">${bar(S.rh[i], 100, 12)}</span><span class="dim">${Math.round(S.rh[i])} %${roomOK(i) ? '' : ' HORS SERVICE'}</span></div>` +
+    (S.fire[i] > 0 ? `<div style="color:#f83">♨ Incendie ${Math.round(S.fire[i] * 100)} %</div>` : '') +
+    (S.breach[i] > 0 ? `<div style="color:#8cf">≈ Brèche, colmatage ${Math.round((1 - S.breach[i]) * 100)} %</div>` : '') +
+    `<div class="dim">rendement ×${lvMul(i).toFixed(1)} · ${capOf(i)} postes</div>`;
+  if (S.rl[i] < 3) { const c = upgCost(i); h += `<div class="row">${btn(`Améliorer au niv.${S.rl[i] + 1} : ${fmt(c)}`, `data-a="upg" data-s="${i}"`, canPay(c))}</div>`; }
+  h += `<h4>${ty === 'quarters' ? 'Au repos ici' : 'En poste'}</h4>`;
+  const here = ty === 'quarters' ? S.crew.filter(cr => cr.dest === i) : S.crew.filter(cr => cr.room === i);
+  for (const cr of here) h += `<div class="row">${btn(cr.name.padEnd(6, ' '), `data-a="sel" data-k="crew" data-i="${cr.id}"`)}<span class="dim">${TASKN[cr.task]}</span>${ty !== 'quarters' ? btn('retirer', `data-a="assign" data-i="${cr.id}" data-r="-1"`) : ''}</div>`;
+  if (ty !== 'quarters' && occ(i) < capOf(i)) for (const cr of S.crew.filter(c => !working(c))) h += `<div class="row">${btn(`+ ${cr.name}`, `data-a="assign" data-i="${cr.id}" data-r="${i}"`)}<span class="dim">${lvl(cr, ty) ? '★'.repeat(lvl(cr, ty)) : ''}</span></div>`;
+  return h;
+}
+
+// ---------- Menu déroulant de la fenêtre du vaisseau ----------
+function setTab(tb) {
+  tab = tab === tb ? null : tb;
+  document.querySelectorAll('#bar .t').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
+  drop.classList.toggle('open', !!tab); ui();
+}
+if (ROLE === 'ship' && IS_DESK) document.getElementById('bar').insertAdjacentHTML('beforeend', '<span class="t" data-tab="plan">PLAN</span>');
+document.getElementById('bar').addEventListener('pointerdown', ev => {
+  const b = ev.target.closest('[data-tab]'); if (!b) return;
+  if (b.dataset.tab === 'plan') { window.open('', 'plan'); return; }
+  setTab(b.dataset.tab);
+});
+function ui() {
+  if (ROLE !== 'ship') return;
+  document.getElementById('bar').classList.toggle('alert', enemies.length > 0 || boarders.length > 0);
+  document.querySelector('#bar [data-tab="nav"]').classList.toggle('ev', !!S.event);
+  document.getElementById('res').innerHTML = resLine();
+  if (tab) drop.innerHTML = panelHTML(tab);
+}
+// un clic sur un bouton : exécuté dans la fenêtre du vaisseau, ou transmis par le plan
+function onPanelClick(ev) {
+  const b = ev.target.closest('[data-a]'); if (!b) return;
+  const a = b.dataset.a, d = { ...b.dataset };
+  if (a === 'cam') { window.open('', 'newcam'); return; }
+  if (a === 'plan') { window.open('', 'plan'); return; }
+  if (a === 'reset' && !confirm('Effacer la sauvegarde ?')) return;
+  if (a === 'sel') {
+    sel = { k: d.k, i: d.k === 'room' ? +d.i : d.i };
+    if (ROLE === 'ship') { if (d.k === 'room') { buildSlot = +d.i; tab = null; setTab('build'); } else if (IS_DESK) window.open('', 'plan'); return; }
+    ptab = 'sel'; renderPlan(); return;
+  }
+  if (ROLE === 'ship') { doAction(a, d); ui(); }
+  else if (chan) chan.postMessage({ act: a, d });
+}
+drop.addEventListener('pointerdown', onPanelClick);
+
+// ---------- Synchronisation des fenêtres ----------
+const chan = IS_DESK && 'BroadcastChannel' in window ? new BroadcastChannel('voiddrift') : null;
+let snap = null;
+function sendSnapshot() {
+  chan.postMessage({ snap: {
+    S, enemies, bullets, parts, wreck, ship, zoom, t, glitch, shake, turretAng, shieldHit,
+    boarders: boarders.map(b => ({ pirate: true, slot: b.slot, in: b.in, x: b.x, y: b.y, z: b.z, face: b.face, moving: b.moving, hp: b.hp })),
+    ast: asteroids.map(a => ({ id: a.id, v: a.v, x: a.x, y: a.y, z: a.z, r: a.r, rot: a.rot, flash: a.flash, hp: a.hp })),
+    target: target ? target.id : 0,
+  } });
+}
+function applySnapshot(m, light) {
+  ({ S, enemies, bullets, parts, wreck, ship, zoom, t, glitch, shake, turretAng, shieldHit, boarders } = m);
+  if (light) { asteroids = m.ast; return; }
+  const keep = new Map();
+  for (const a of m.ast) { a.mesh = astMeshes.get(a.id) || asteroidMesh(a.r, a.v); keep.set(a.id, a.mesh); }
+  for (const [id, ms] of astMeshes) if (!keep.has(id)) freeMesh(ms);
+  astMeshes = keep; asteroids = m.ast; target = asteroids.find(a => a.id === m.target) || null;
+}
+if (chan) chan.onmessage = e => {
+  if (ROLE === 'ship' && e.data.click) handleClick(e.data.click[0] - camX, e.data.click[1] - camY);
+  if (ROLE === 'ship' && e.data.act) { doAction(e.data.act, e.data.d); ui(); }
+  if (ROLE !== 'ship' && e.data.snap) snap = e.data.snap;
+};
+if (ROLE === 'view') {
+  document.getElementById('bar').innerHTML = '<div class="r" id="res"><span class="wav">◌ CAMÉRA</span></div><span class="t" id="close" title="Fermer">×</span>';
+  document.getElementById('close').addEventListener('click', () => window.close());
+}
+
+// ---------- Fenêtre « Plan du vaisseau » : schéma ASCII net, vu de dessus ----------
+let ptab = 'sel', schem = null, sctx = null, sgrid = null, scell = [8, 15], planT = 0;
+if (ROLE === 'plan') {
+  document.body.insertAdjacentHTML('beforeend',
+    `<div id="plan"><div id="pbar"><span style="color:#fff">▣ PLAN</span><span id="pres" style="display:flex;gap:9px"></span><span style="flex:1"></span><span class="t" id="pclose" title="Fermer">×</span></div>` +
+    `<div id="pmain"><div id="pleft"><div id="phead"></div><div id="schemBox"><canvas id="schem"></canvas></div><div class="dim">● au poste  ⚒ répare  z repos  ⚔ combat  → en chemin  ♨ feu  ≈ brèche  ✖ hors service · clic = sélectionner</div></div>` +
+    `<div id="pside"><div id="ptabs"></div><div id="ppanel"></div></div></div></div>`);
+  schem = document.getElementById('schem'); sctx = schem.getContext('2d');
+  document.getElementById('pclose').addEventListener('click', () => window.close());
+  document.getElementById('ptabs').addEventListener('pointerdown', ev => { const b = ev.target.closest('[data-p]'); if (b) { ptab = b.dataset.p; renderPlan(); } });
+  document.getElementById('ppanel').addEventListener('pointerdown', onPanelClick);
+  schem.addEventListener('pointerdown', ev => {
+    const c = schemAt(ev); if (!c) return;
+    const [k, i] = c.split(':');
+    sel = { k, i: k === 'room' ? +i : i }; ptab = 'sel'; renderPlan();
+  });
+  schem.addEventListener('mousemove', ev => { schem.style.cursor = schemAt(ev) ? 'pointer' : 'default'; });
+}
+function schemAt(ev) {
+  if (!sgrid) return null;
+  const r = schem.getBoundingClientRect(), c = Math.floor((ev.clientX - r.left) / scell[0]), w = Math.floor((ev.clientY - r.top) / scell[1]);
+  return sgrid[w] && sgrid[w][c] ? sgrid[w][c][2] : null;
+}
+const GLY = { work: '●', repair: '⚒', rest: 'z', fight: '⚔' };
+function buildSchem() {
+  // grille logique : les salles gardent leur ordre (avant à droite, bâbord en haut) mais ont toutes la même taille
+  const tr = T(), R = tr.room, RW = 15, RH = 7, GX = 1, GY = 1, PX = 7, PZ = 2;
+  const cluster = (vals, tol) => {
+    const groups = [];
+    for (const v of [...new Set(vals)].sort((a, b) => a - b)) {
+      const last = groups[groups.length - 1];
+      if (last && v - last[0] < tol) last.push(v); else groups.push([v]);
+    }
+    return { n: groups.length, of: v => groups.findIndex(gr => gr.includes(v)) };
+  };
+  const CX = cluster(tr.slots.map(s => s.x), R.w * 0.6), CZ = cluster(tr.slots.map(s => s.z), R.d * 0.6);
+  const C = PX + CX.n * (RW + GX) - GX + 2 + 7, RN = PZ * 2 + CZ.n * (RH + GY) - GY;
+  const g = Array.from({ length: RN }, () => Array.from({ length: C }, () => [' ', '#000', '', '']));
+  const put = (r, c, ch, col, act = '') => { if (r >= 0 && r < RN && c >= 0 && c < C) g[r][c] = [ch, col, act, '']; };
+  const text = (r, c, s, col, act) => [...s].forEach((ch, k) => put(r, c + k, ch, col, act));
+  // coque
+  const h0 = PZ - 1, h1 = RN - PZ, c0 = PX - 2, c1 = C - 7, hull = '#2d5a52';
+  for (let r = h0; r <= h1; r++) for (let c = c0; c <= c1; c++) {
+    const edge = r === h0 || r === h1 || c === c0 || c === c1;
+    put(r, c, r === h0 || r === h1 ? '═' : c === c0 || c === c1 ? '║' : '·', edge ? hull : '#16302a');
+  }
+  put(h0, c0, '╔', hull); put(h0, c1, '╗', hull); put(h1, c0, '╚', hull); put(h1, c1, '╝', hull);
+  const mid = (h0 + h1) / 2, half = (h1 - h0) / 2;
+  for (let r = h0 + 1; r < h1; r++) { const n = Math.round((1 - Math.abs(r - mid) / half) * 6); for (let k = 0; k < n; k++) put(r, c1 + 1 + k, k === n - 1 ? '▒' : '░', hull); }
+  const engOn = workers('engine') > 0;
+  tr.engines.forEach((e, k) => { const r = Math.round(h0 + (h1 - h0) * (k + 1) / (tr.engines.length + 1)); text(r, c0 - 5, Math.sin(t * 20 + r) > 0 ? '≡=≡=' : '=≡=≡', engOn ? '#fa6' : '#653'); });
+  // salles
+  tr.slots.forEach((s, i) => {
+    const a0 = PX + CX.of(s.x) * (RW + GX), a1 = a0 + RW - 1, b0 = PZ + CZ.of(s.z) * (RH + GY), b1 = b0 + RH - 1;
+    const ty = S.rooms[i], act = `room:${i}`, isSel = sel && sel.k === 'room' && sel.i === i;
+    const base = ty ? `rgb(${ROOMDEF[ty].col})` : '#8a7a30';
+    const fireOn = S.fire[i] > 0 && Math.sin(t * 9) > 0;
+    const bcol = fireOn ? '#ff7030' : !roomOK(i) && ty ? '#a33' : base;
+    const [H, V, TL, TR, BL, BR] = isSel ? ['═', '║', '╔', '╗', '╚', '╝'] : ['─', '│', '┌', '┐', '└', '┘'];
+    for (let r = b0; r <= b1; r++) for (let c = a0; c <= a1; c++) {
+      const edge = r === b0 || r === b1 || c === a0 || c === a1;
+      put(r, c, edge ? (r === b0 || r === b1 ? H : V) : ' ', bcol, act);
+    }
+    put(b0, a0, TL, bcol, act); put(b0, a1, TR, bcol, act); put(b1, a0, BL, bcol, act); put(b1, a1, BR, bcol, act);
+    const iw = a1 - a0 - 1;
+    const title = ` ${ty ? ROOMDEF[ty].label.toUpperCase() : 'LIBRE'}${ty ? ' ' + '★'.repeat(S.rl[i]) : ''} `.slice(0, iw);
+    text(b0, a0 + 1, title, ty ? '#fff' : '#cb6', act);
+    let r = b0 + 1;
+    if (!ty) { text(b0 + ((b1 - b0) >> 1), a0 + 1 + Math.max(0, (iw - 12) >> 1), '+ construire', '#ffe070', act); return; }
+    const n = Math.max(3, Math.min(iw - 5, 9)), k = Math.round(S.rh[i] / 100 * n);
+    text(r, a0 + 2, '▮'.repeat(k), S.rh[i] < 40 ? '#f55' : S.rh[i] < 75 ? '#fc5' : '#5d8', act); text(r, a0 + 2 + k, '▯'.repeat(n - k), '#444', act);
+    let c = a1 - 1;
+    if (!roomOK(i)) put(r, c--, '✖', '#f44', act);
+    if (S.breach[i] > 0) put(r, c--, '≈', '#8cf', act);
+    if (S.fire[i] > 0) put(r, c--, '♨', fireOn ? '#ff5020' : '#fa0', act);
+    r++;
+    const people = S.crew.filter(cr => cr.dest === i), pir = boarders.filter(b => b.slot === i);
+    const lines = b1 - r - (pir.length ? 1 : 0);
+    const showN = people.length > lines ? Math.max(0, lines - 1) : people.length;
+    for (const cr of people.slice(0, showN)) {
+      const ca = `crew:${cr.id}`, there = cr.in === i, isS = sel && sel.k === 'crew' && sel.i === cr.id;
+      const gc = cr.task === 'work' ? base : cr.task === 'repair' ? '#fd6' : cr.task === 'fight' ? '#f55' : '#b9a6e6';
+      put(r, a0 + 2, there ? GLY[cr.task] : '→', there ? gc : '#778', ca);
+      const nm = (cr.name + (cr.fat > 80 ? '!' : '')).slice(0, iw - 4);
+      text(r, a0 + 4, nm, isS ? '#000' : cr.hp < 40 ? '#f66' : there ? '#dde' : '#889', ca);
+      if (isS) for (let q = 0; q < nm.length; q++) g[r][a0 + 4 + q][3] = '#8fe';
+      r++;
+    }
+    if (showN < people.length) { text(r, a0 + 2, `+${people.length - showN}`, '#889', act); r++; }
+    if (pir.length && r < b1) text(r, a0 + 2, `✖ ${pir.length} pirate${pir.length > 1 ? 's' : ''}`, Math.sin(t * 8) > 0 ? '#f44' : '#a22', act);
+  });
+  return { g, C, RN };
+}
+function renderPlan() {
+  if (ROLE !== 'plan') return;
+  document.getElementById('pres').innerHTML = resLine();
+  const tr = T();
+  document.getElementById('phead').innerHTML = `${tr.name} <span class="dim">${tr.nod} · secteur ${S.sector} · ${NODES[S.node].n}</span>`;
+  const tabs = [['sel', 'SÉLECTION'], ['crew', 'ÉQUIPAGE'], ['mod', 'VAISSEAU'], ['nav', S.event ? 'NAV !' : 'NAV'], ['log', 'JOURNAL'], ['fx', 'FX']];
+  document.getElementById('ptabs').innerHTML = tabs.map(([k, n]) => `<span class="t ${ptab === k ? 'on' : ''}" data-p="${k}" ${k === 'nav' && S.event ? 'style="color:#fc6"' : ''}>${n}</span>`).join('');
+  const pp = document.getElementById('ppanel'), st = pp.scrollTop;
+  pp.innerHTML = (S.event && ptab !== 'nav' ? eventHTML() : '') + panelHTML(ptab); pp.scrollTop = st;
+  // schéma : chaque caractère dans sa case, pour garder l'alignement quels que soient les symboles
+  const { g, C, RN } = buildSchem(); sgrid = g;
+  const box = document.getElementById('schemBox'), bw = box.clientWidth, bh = box.clientHeight;
+  const cw = Math.max(4, Math.min(12, bw / C, bh / RN / 1.85)), chh = cw * 1.85;
+  scell = [cw, chh];
+  const dpr = window.devicePixelRatio || 1;
+  schem.width = Math.round(C * cw * dpr); schem.height = Math.round(RN * chh * dpr);
+  schem.style.width = C * cw + 'px'; schem.style.height = RN * chh + 'px';
+  schem.style.left = Math.max(0, (bw - C * cw) / 2) + 'px';
+  sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  sctx.fillStyle = '#000'; sctx.fillRect(0, 0, C * cw, RN * chh);
+  sctx.font = `${Math.round(cw * 1.6)}px Consolas, "Courier New", monospace`; sctx.textAlign = 'center'; sctx.textBaseline = 'middle';
+  for (let r = 0; r < RN; r++) for (let c = 0; c < C; c++) {
+    const [ch, col, , bgc] = g[r][c];
+    if (bgc) { sctx.fillStyle = bgc; sctx.fillRect(c * cw, r * chh, cw, chh); }
+    if (ch === ' ') continue;
+    sctx.fillStyle = col; sctx.fillText(ch, c * cw + cw / 2, r * chh + chh / 2 + 0.5);
+  }
+}
+
+// touche R : affiche la scène 3D brute, sans le shader ASCII (débogage)
+let RAW = false;
+addEventListener('keydown', e => { if (e.key === 'r' || e.key === 'R') RAW = !RAW; });
+
+// ---------- Boucle ----------
+if (ROLE === 'ship') log('Systèmes en ligne. Clique sur un astéroïde pour le miner, sur un emplacement libre pour construire.');
+let last = performance.now(), uiT = 0, saveT = 5;
+function save() { S.lastSave = Date.now(); localStorage.setItem('voiddrift5', JSON.stringify(S)); }
+addEventListener('beforeunload', () => { if (ROLE === 'ship' && saveT < 1e8) save(); });
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (ROLE === 'plan') {
+    if (snap) { applySnapshot(snap, true); snap = null; }
+    planT -= dt; if (planT <= 0) { renderPlan(); planT = 0.12; }
+    requestAnimationFrame(frame); return;
+  }
+  resizeView(); updateCam();
+  if (ROLE === 'view') { if (snap) { applySnapshot(snap); snap = null; } }
+  else update(dt);
+  jx = shake > 0 ? (Math.random() - 0.5) * shake * 10 : 0; jy = shake > 0 ? (Math.random() - 0.5) * shake * 10 : 0;
+  drawBg(); drawFx(); draw3D(); renderAscii(); updateTip();
+  if (ROLE === 'ship') {
+    if (chan) sendSnapshot();
+    uiT -= dt; if (uiT <= 0) { ui(); uiT = 0.25; }
+    saveT -= dt; if (saveT <= 0) { save(); saveT = 5; }
+  }
+  requestAnimationFrame(frame);
+}
+if (ROLE === 'ship') ui();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

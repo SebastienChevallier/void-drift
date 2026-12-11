@@ -1,0 +1,76 @@
+# Architecture
+
+## Vue d'ensemble
+
+Tout le jeu tient dans **`void-drift.html`**, sans dépendance ni étape de build. La même page joue trois rôles selon son URL :
+
+| Rôle | URL | Fait tourner |
+|---|---|---|
+| `ship` | `void-drift.html` | la simulation, la sauvegarde, l'interface à onglets, le rendu 3D |
+| `view` | `void-drift.html?view=1` | uniquement le rendu 3D d'une autre zone du bureau |
+| `plan` | `void-drift.html?plan=1` | uniquement le schéma ASCII et les panneaux (pas de WebGL) |
+
+`desktop/main.js` crée et gère ces fenêtres avec Electron.
+
+## Le bureau comme monde
+
+- Le monde 3D est projeté en **pixels du bureau**. Pour chaque fenêtre, `camX`/`camY` est la position à l'écran du coin haut-gauche de sa vue, lue via `window.screenX/Y`. `project()`, `unproject()` et la matrice de vue retranchent ce décalage.
+- **Redimensionner** change `VW`/`VH`, et donc le champ de vision. Le zoom ne dépend que de la forme du vaisseau.
+- Le vaisseau vise le centre de sa fenêtre (`shipTarget()`) et le rejoint en douceur.
+- Étoiles (hachage par cases de 32 px) et nébuleuse (tuile raccordable de 512 px) sont calculées à partir des coordonnées du bureau. Elles sont donc identiques dans toutes les fenêtres sans aucune synchronisation.
+
+## Synchronisation entre fenêtres
+
+Les fenêtres partagent un `BroadcastChannel('voiddrift')` :
+
+- **`ship` → toutes :** un instantané à chaque image (`sendSnapshot`) : état `S`, ennemis, tirs, particules, pirates à bord, astéroïdes sans leurs maillages, cible du minage.
+- **`view` → `ship` :** les clics, en coordonnées du bureau. La fenêtre du vaisseau les convertit dans son repère et appelle `handleClick`.
+- **`plan` → `ship` :** les actions d'interface (`{ act, d }`), exécutées par `doAction`. C'est le même code que pour les menus de la fenêtre du vaisseau.
+
+Seule la fenêtre `ship` modifie l'état et sauvegarde.
+
+## Rendu
+
+1. **Fond** (canvas 2D) : nébuleuse et étoiles.
+2. **Scène 3D** (WebGL2, hors écran avec tampon de profondeur et stencil) : maillages construits à la main (`box`, `cylX`, `cylY`, `ell`, `beam`, `extrude` avec earcut). Caméra orthographique d'épaule (`YAW`, `PITCH`).
+   - **Salles encastrées :** le plan d'ouverture écrit le stencil. L'intérieur, puis l'équipage, sont dessinés sans test de profondeur, du plus loin au plus proche, puis viennent les liserés dorés.
+3. **Effets** (canvas 2D) : flammes des moteurs, bouclier, feux, brèches, lasers, tirs, particules.
+4. **Shader ASCII :** il compose les trois couches et convertit chaque case en glyphe. Le glyphe dépend de la luminance, ou du contour orienté par un filtre de Sobel. S'y ajoutent couleur, halo, lignes de balayage et glitch. Réglages dans l'onglet FX.
+
+La fenêtre **Plan** dessine une grille de caractères dans un canvas 2D, chaque caractère dans sa propre case, pour garder l'alignement quels que soient les symboles. Les salles y sont rangées en grille logique : colonnes par position longitudinale, lignes par position latérale.
+
+## Niveau bureau (Windows)
+
+`main.js` utilise **koffi** pour appeler `user32.dll`. Il trouve la fenêtre du fond d'écran (`Progman`, éventuellement surmontée de calques `WorkerW`), puis place chaque fenêtre du jeu juste au-dessus avec `SetWindowPos`. L'opération est refaite à chaque prise de focus, déplacement ou redimensionnement.
+
+Le commutateur `CalculateNativeWinOcclusion` est désactivé : la simulation continue même quand une application recouvre entièrement la fenêtre.
+
+## Données
+
+- **`localStorage['voiddrift5']`**, l'état `S` :
+  - ressources ;
+  - `tier` ;
+  - `rooms[]`, `rl[]` (niveaux), `rh[]` (état), `fire[]`, `breach[]` ;
+  - `crew[]` avec `{ id, name, room, hp, trait, xp{}, fat, mor, task, dest }` ;
+  - `node`, `next[]`, `event`, `journal[]` ;
+  - `lastSave` (horodatage en millisecondes).
+
+  `migrate()` complète les champs manquants des anciennes sauvegardes.
+- **`%APPDATA%\void-drift\layout.json`**, sous la forme `{ ship, plan, views[] }` : position et taille de chaque fenêtre.
+
+## Débogage
+
+- **Touche `R` :** scène 3D brute, sans shader.
+- **Variables d'environnement de `main.js`**, pour les tests automatisés :
+  - `VD_EVAL` : JavaScript exécuté dans la fenêtre du vaisseau 5 s après le démarrage.
+  - `VD_WAIT` : attente en millisecondes.
+  - `VD_EVAL2` : second script, exécuté après l'attente.
+  - `VD_SHOT=<dossier>` : capture PNG de chaque fenêtre.
+
+  Exemple en PowerShell :
+
+  ```powershell
+  $env:VD_SHOT="$PWD\shots"; $env:VD_EVAL="saveT=1e9; board(2); 'ok'"; $env:VD_WAIT=4000; npm start
+  ```
+
+  `saveT=1e9` empêche la sauvegarde pendant le test.
