@@ -25,6 +25,18 @@ module.exports = async ctx => {
     log('écran', d.size, 'échelle', d.scaleFactor, 'zone', d.workArea);
     await wait(6000);
     log('fonds', [...ctx.backs.values()].map(w => ({ attaché: !!w.attached, visible: w.isVisible() })), 'calques', [...ctx.overlays.values()].map(w => w.getBounds()));
+    for (const w of ctx.backs.values()) {
+      const vis = await w.webContents.executeJavaScript('document.visibilityState').catch(e => 'erreur ' + e.message);
+      const img = await w.webContents.capturePage().catch(() => null);
+      let lum = -1;
+      if (img && !img.isEmpty()) {
+        const b = img.toBitmap(); let n = 0, sum = 0;
+        for (let i = 0; i < b.length; i += 4 * 37) { sum += b[i] + b[i + 1] + b[i + 2]; n++; }
+        lum = Math.round(sum / n / 3 * 10) / 10;
+        fs.writeFileSync(path.join(out, `${scene}-00-page-du-fond.png`), img.toPNG());
+      }
+      log('page du fond', { visibilité: vis, luminosité: lum });
+    }
     log('état', await state());
     await shot('demarrage');
 

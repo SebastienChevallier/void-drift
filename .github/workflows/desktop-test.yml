@@ -43,6 +43,8 @@ jobs:
           # capture du bureau avant le lancement (référence)
           # réduit les fenêtres ouvertes (console du runner) pour voir le bureau
           (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 3
+          # ferme la boîte « System Properties » du runner si elle est là
+          Get-Process | Where-Object { $_.MainWindowTitle -eq 'System Properties' } | Stop-Process -Force -ErrorAction SilentlyContinue
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp = New-Object System.Drawing.Bitmap $r.Width, $r.Height

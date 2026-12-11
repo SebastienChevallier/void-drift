@@ -210,9 +210,12 @@ function makeBack(d) {
   // position du coin de l'écran sur le bureau : une fenêtre rattachée ne connaît plus sa vraie position
   w.loadFile(GAME, { query: { view: '1', overlay: '1', bg: '1', cx: String(d.bounds.x), cy: String(d.bounds.y) } });
   w.once('ready-to-show', () => {
+    // montrée AVANT le rattachement : une fenêtre jamais montrée reste « cachée » pour Chromium,
+    // qui ne lui produit alors aucune image (fond noir derrière les icônes)
+    w.showInactive();
     w.attached = behindIcons(w, d);
     console.log('Fond derrière les icônes :', w.attached ? 'oui' : 'non');
-    if (!w.attached) { w.showInactive(); toDesk(w); }
+    if (w.attached) w.webContents.invalidate(); else toDesk(w);
   });
   w.webContents.on('render-process-gone', () => { if (!w.isDestroyed()) setTimeout(() => w.reload(), 1000); });
   // l'Explorateur redémarré détruit la couche des icônes, et la fenêtre avec : on la recrée
