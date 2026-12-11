@@ -70,6 +70,8 @@ if (process.platform === 'win32') {
       rawDesk(w);
       if (liveOverlays().includes(w)) { loose().forEach(rawDesk); return; }
       if (loose().includes(w)) return;
+      // le vaisseau reste au-dessus du plan et des vues qu'il chevauche
+      if (w === ship) [plan, ...views].forEach(o => { if (o && !o.isDestroyed() && o.isVisible()) rawDesk(o); });
       liveOverlays().forEach(rawDesk); loose().forEach(rawDesk);
     };
 
