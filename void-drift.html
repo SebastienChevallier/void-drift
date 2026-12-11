@@ -54,6 +54,12 @@
   #ppanel{flex:1;overflow:auto;padding:5px 7px}#ppanel h4{margin:4px 0 3px;font-weight:normal;color:#fff;font-size:11px}
   #ppanel::-webkit-scrollbar{width:3px}#ppanel::-webkit-scrollbar-thumb{background:#0f84}
   .plan .row .n{width:60px}.jl{color:#9ab;font-size:10px;line-height:14px}.jl b{color:#576;font-weight:normal}
+  /* fond transparent : le fond d'écran (ou la page) se voit à travers la vue */
+  .clear #ov{background:transparent;box-shadow:none}.clear #bar{background:#000b}
+  body.desk.clear{background:transparent}.desk.clear #ov{box-shadow:none}
+  /* fenêtre de suivi : la vue seule, sans barre */
+  .track #bar{display:none}.track #view{height:100vh}
+  .track #toast{opacity:1;bottom:auto;top:3px;color:#fc6}
   #toast{position:absolute;left:5px;bottom:3px;color:#cfe;font-size:10px;text-shadow:0 0 3px #000,0 0 3px #000;transition:opacity .8s;pointer-events:none;opacity:0;max-width:430px}
 </style>
 </head>
@@ -83,7 +89,9 @@
 const IS_DESK = /Electron/.test(navigator.userAgent);
 const QS = new URLSearchParams(location.search);
 const ROLE = QS.has('plan') ? 'plan' : QS.has('view') ? 'view' : 'ship';
+const TRACK = ROLE === 'view' && QS.has('track');   // fenêtre de suivi ouverte par le jeu, qui suit un objet sur le bureau
 if (IS_DESK) document.body.classList.add(ROLE === 'plan' ? 'plan' : 'desk');
+if (TRACK) document.body.classList.add('track');
 let VW = 440, VH = 260; const TAU = Math.PI * 2;
 const DPR = Math.min(2, window.devicePixelRatio || 1);
 let W = VW * DPR, H = VH * DPR;
@@ -97,16 +105,24 @@ const FXOPT = {
   glitch: { label: 'Glitch',    n: ['aucun', 'normal', 'fort'],               v: [0, 1, 2.5] },
   mode:   { label: 'Palette',   n: ['couleur', 'phosphore', 'ambre', 'mono'], v: [0, 1, 2, 3] },
   decor:  { label: 'Décor',     n: ['complet', 'discret', 'aucun'],            v: [1, 0.5, 0] },
+  fond:   { label: 'Fond',      n: ['espace', 'transparent'],                  v: [0, 1] },
+  suivi:  { label: 'Suivi',     n: ['fenêtres', 'flèches'],                    v: [1, 0], desk: true },
 };
+// Fond transparent : le fond d'écran du joueur remplace l'espace. Dans l'application de bureau, les fenêtres
+// doivent être créées transparentes : le choix passe par le processus principal (?clear=1) et relance le jeu.
+const isClear = () => IS_DESK && window.vd ? QS.has('clear') : !!(S && S.fx && S.fx.fond === 1);
 
 // ---------- Équilibrage ----------
 // Principe : une partie laissée seule sur le bureau survit et accumule lentement des ressources ;
 // les décisions (construire, sauter, refondre) et les clics accélèrent la progression.
 const BAL = {
+  yawRest: 4,              // s sans déplacer la fenêtre avant que le vaisseau revienne à son cap de repos
   // recherche : coût de base en minerai, multiplié à chaque niveau ; fonderie (pièces par seconde et par niveau)
   techBase: 200, techGrowth: 2.4, foundry: 0.004, foundryOre: 8,
   // vaisseau amiral : tous les bossEvery secteurs, PV = bossHp × secteur
   bossEvery: 4, bossHp: 20,
+  // mode bureau : distance (px) à laquelle apparaissent pirates et épaves, vitesse d'approche des pirates (px/s)
+  farEnemy: [450, 800], farWreck: 420, approach: 90, wreckDrift: 28, maxTrack: 4,
   firstWave: 150,          // s avant la première vague d'une nouvelle partie
   waveGap: [80, 120],       // s entre deux vagues (hors repaire pirate / nébuleuse)
   waveAfterDown: 150,      // répit après une coque détruite
@@ -193,7 +209,7 @@ layout(location = 0) in vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }`
 // échantillonnage des trois couches (fond dévié par un éventuel trou noir, scène 3D, effets)
 const GLSL_SAMPLE = `
 uniform sampler2D uScene, uBg, uFx, uNeb;
-uniform vec2 uRes, uCell, uCam; uniform vec3 uBH; uniform float uDpr, uTime;
+uniform vec2 uRes, uCell, uCam; uniform vec3 uBH; uniform float uDpr, uTime, uClear;
 float lum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 // hachage entier : même résultat sur tous les GPU, donc mêmes étoiles dans toutes les fenêtres
@@ -227,7 +243,7 @@ vec3 S(vec2 p){
     hole = smoothstep(uBH.z * 0.92, uBH.z * 1.06, r);
   }
   vec4 deco = texture(uBg, ub);                                       // astres (alpha non prémultiplié)
-  vec3 back = mix(sky(ub * uRes / uDpr + uCam), deco.rgb, deco.a) * hole;
+  vec3 back = uClear > 0.5 ? vec3(0.0) : mix(sky(ub * uRes / uDpr + uCam), deco.rgb, deco.a) * hole;
   return mix(back, s.rgb, s.a) + f.rgb * f.a;
 }`;
 const PC = mkProg(QUAD_VS, `#version 300 es
@@ -257,7 +273,7 @@ void main(){
   else if (uMode > 1.5 && uMode < 2.5) tint = vec3(1.0, 0.7, 0.25);
   else if (uMode > 2.5) tint = vec3(0.92);
   float bright = clamp(0.3 + L * 1.7, 0.0, 1.0);
-  if (L < 0.02 && h21(cell + floor(uTime * 7.0)) > 0.9986) { g = 1.0; tint = vec3(0.35, 0.5, 0.55); bright = 0.45; }
+  if (uClear < 0.5 && L < 0.02 && h21(cell + floor(uTime * 7.0)) > 0.9986) { g = 1.0; tint = vec3(0.35, 0.5, 0.55); bright = 0.45; }
   vec3 glyph = tint * bright, glow = (uMode > 0.5 ? tint * L : col) * uBloom;
   if (uGlitch > 0.0 && h21(cell * 1.31 + floor(uTime * 40.0)) > 1.0 - uGlitch * 0.06) { glyph = mix(vec3(1.0, 0.0, 0.9), vec3(0.0, 1.0, 1.0), h21(cell)); glow = vec3(0.0); }
   oGlyph = vec4(glyph, g / 255.0);
@@ -272,7 +288,7 @@ out vec4 o;
 const float NG = ${GLYPHS.length}.0;
 void main(){
   vec2 frag = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
-  if (uRaw > 0.5) { o = vec4(S(frag), 1.0); return; }
+  if (uRaw > 0.5) { vec3 r = S(frag); o = vec4(r, uClear > 0.5 ? max(r.r, max(r.g, r.b)) : 1.0); return; }
   float row = floor(frag.y / uCell.y);
   float gr = uGlitch * step(0.86, h21(vec2(row, floor(uTime * 24.0))));
   float shift = gr * (h21(vec2(row * 1.7, floor(uTime * 31.0))) - 0.5) * 26.0 * uCell.x;
@@ -284,7 +300,12 @@ void main(){
   float m = texture(uAtlas, vec2((floor(A.a * 255.0 + 0.5) + inC.x) / NG, inC.y)).r;
   vec3 outc = A.rgb * m + B;
   outc *= 1.0 - uScan + uScan * sin(frag.y * 3.14159);
-  o = vec4(outc, 1.0);
+  if (uClear > 0.5) {
+    // fond transparent (alpha prémultiplié) : une case avec un glyphe garde un fond sombre pour rester lisible
+    float a = clamp(max(outc.r, max(outc.g, outc.b)) * 1.5, 0.0, 1.0);
+    if (A.a > 0.5 / 255.0) a = max(a, 0.6);
+    o = vec4(min(outc, vec3(a)), a);
+  } else o = vec4(outc, 1.0);
 }`);
 // emplacements des uniformes, lus une fois
 const uniforms = prog => new Proxy({}, { get: (c, n) => n in c ? c[n] : (c[n] = gl.getUniformLocation(prog, n)) });
@@ -538,17 +559,20 @@ const c01 = c => c.map(v => v / 255);
 const DARK = hex('#3a404c'), WALL = hex('#7a8296'), METAL = hex('#8a92a4');
 const meshCache = {};
 function cached(key, fn) { return meshCache[key] || (meshCache[key] = fn()); }
-function shellMesh(R) {
+// salle encastrée : sol et quatre murs séparés ; on ne dessine que les murs du fond,
+// ceux qui tournent le dos à la caméra (ils changent quand le vaisseau pivote)
+function shellParts(R) {
   return cached(`shell${R.w}_${R.d}_${R.h}`, () => {
-    const g = Geo(), { w, d, h } = R;
-    // salle encastrée : on ne voit que le sol et les deux murs du fond (côté avant +x et côté gauche -z)
-    box(g, 0, -0.6, 0, w, 1.2, d, DARK);
-    box(g, 0, h / 2, -d / 2 + 0.5, w, h, 1, WALL);
-    box(g, w / 2 - 0.5, h / 2, 0, 1, h, d, hex('#646c80'));
-    for (let k = -w / 2 + 6; k < w / 2; k += 8) box(g, k, h / 2, -d / 2 + 1.1, 0.6, h, 0.3, hex('#5a6072'));
-    box(g, 0, h - 1, -d / 2 + 1.2, w * 0.5, 0.8, 0.5, hex('#fff2c8'), 1);
-    box(g, w / 2 - 1.2, h - 1, 0, 0.5, 0.8, d * 0.5, hex('#fff2c8'), 1);
-    return mesh(g);
+    const { w, d, h } = R, lamp = hex('#fff2c8');
+    let g = Geo(); box(g, 0, -0.6, 0, w, 1.2, d, DARK); const floor = mesh(g);
+    const walls = [];
+    g = Geo(); box(g, 0, h / 2, -d / 2 + 0.5, w, h, 1, WALL); for (let k = -w / 2 + 6; k < w / 2; k += 8) box(g, k, h / 2, -d / 2 + 1.1, 0.6, h, 0.3, hex('#5a6072'));
+    box(g, 0, h - 1, -d / 2 + 1.2, w * 0.5, 0.8, 0.5, lamp, 1); walls.push({ n: [0, 0, -1], m: mesh(g) });
+    g = Geo(); box(g, 0, h / 2, d / 2 - 0.5, w, h, 1, WALL); for (let k = -w / 2 + 6; k < w / 2; k += 8) box(g, k, h / 2, d / 2 - 1.1, 0.6, h, 0.3, hex('#5a6072'));
+    box(g, 0, h - 1, d / 2 - 1.2, w * 0.5, 0.8, 0.5, lamp, 1); walls.push({ n: [0, 0, 1], m: mesh(g) });
+    g = Geo(); box(g, w / 2 - 0.5, h / 2, 0, 1, h, d, hex('#646c80')); box(g, w / 2 - 1.2, h - 1, 0, 0.5, 0.8, d * 0.5, lamp, 1); walls.push({ n: [1, 0, 0], m: mesh(g) });
+    g = Geo(); box(g, -w / 2 + 0.5, h / 2, 0, 1, h, d, hex('#646c80')); box(g, -w / 2 + 1.2, h - 1, 0, 0.5, 0.8, d * 0.5, lamp, 1); walls.push({ n: [-1, 0, 0], m: mesh(g) });
+    return { floor, walls };
   });
 }
 const openMesh = R => cached(`open${R.w}_${R.d}`, () => { const g = Geo(); box(g, 0, 0.2, 0, R.w, 0.1, R.d, [1, 1, 1]); return mesh(g); });
@@ -892,7 +916,7 @@ function migrate() {
   ensureContracts();
 }
 migrate();
-S.fx = Object.assign({ edge: 1, gamma: 1, bloom: 1, scan: 1, glitch: 1, mode: 0, decor: 0 }, S.fx || {});
+S.fx = Object.assign({ edge: 1, gamma: 1, bloom: 1, scan: 1, glitch: 1, mode: 0, decor: 0, fond: 0, suivi: 0 }, S.fx || {});
 const hullMax = () => 60 + S.lv.hull * 40 + S.tier * 40;
 const nRooms = type => S.rooms.filter(r => r === type).length;
 const crewCap = () => 2 + 3 * nRooms('quarters');
@@ -1205,10 +1229,33 @@ function layout() {
   const cam = tr.cam || [0.5, 0.5, 1];
   zoom = Math.min(1.9, 370 / tr.len) * cam[2];
   ship = shipTarget();
-  leftDir = [-1, 0, 0];
+}
+// Cap du vaisseau : il pivote vers la direction où l'on déplace sa fenêtre, puis revient au repos.
+// Tout ce qui est attaché au vaisseau (salles, équipage, moteurs, tourelle) passe par rotY / sw.
+let shipYaw = 0, yawGoal = 0, yawIdle = 99, winV = [0, 0], lastCam = null;
+const rotY = (o, a = shipYaw) => { const c = Math.cos(a), s = Math.sin(a); return [c * o[0] + s * o[2], o[1], -s * o[0] + c * o[2]]; };
+const sw = o => add(ship, rotY(o));
+// vitesse de la fenêtre sur le bureau (px/s), lissée, mesurée à chaque image
+function trackWindow(dt) {
+  if (lastCam && dt > 0) {
+    const vx = (camX - lastCam[0]) / dt, vy = (camY - lastCam[1]) / dt, k = Math.min(1, dt * 8);
+    winV = [winV[0] + (vx - winV[0]) * k, winV[1] + (vy - winV[1]) * k];
+  }
+  lastCam = [camX, camY];
+}
+function steerShip(dt) {
+  const sp = Math.hypot(winV[0], winV[1]);
+  if (sp > 60) {
+    const q = project(ship), a = unproject(q[0], q[1], 0), b = unproject(q[0] + winV[0], q[1] + winV[1], 0);
+    yawGoal = Math.atan2(-(b[2] - a[2]), b[0] - a[0]); yawIdle = 0;
+  } else if ((yawIdle += dt) > BAL.yawRest) yawGoal = 0;
+  let d = yawGoal - shipYaw; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU;
+  shipYaw += Math.sign(d) * Math.min(Math.abs(d), Math.max(0.3, Math.abs(d) * 3) * dt);
+  shipYaw = ((shipYaw + Math.PI) % TAU + TAU) % TAU - Math.PI;
+  leftDir = [-Math.cos(shipYaw), 0, Math.sin(shipYaw)];   // l'espace défile à l'opposé du cap
 }
 const depthOf = p => -c2 * s1 * p[0] + s2 * p[1] + c2 * c1 * p[2];   // plus grand = plus proche de la caméra
-const slotW = i => { const s = T().slots[i]; return [ship[0] + s.x, ship[1] + s.y, ship[2] + s.z]; };
+const slotW = i => { const s = T().slots[i]; return sw([s.x, s.y, s.z]); };
 function restSlot(cr) {
   const med = S.rooms.indexOf('med'), q = S.rooms.indexOf('quarters');
   const pref = cr.hp < hpMax(cr) * 0.5 && med >= 0 && roomOK(med) ? med : q >= 0 ? q : T().bridge;
@@ -1226,9 +1273,9 @@ function placeCrew(cr) {
 }
 resizeView(); updateCam(); layout(); S.crew.forEach(placeCrew);
 if (ROLE === 'ship') ensureScene();
-const turretW = () => add(ship, T().turret);
+const turretW = () => sw(T().turret);
 const turretTip = () => { const p = turretW(); return [p[0] + Math.cos(turretAng) * 15, p[1] + 3.5, p[2] - Math.sin(turretAng) * 15]; };
-const miningW = () => { const i = S.rooms.indexOf('mining'); const p = i >= 0 ? slotW(i) : add(ship, [T().len / 3, 0, 0]); return [p[0], p[1] + 6, p[2]]; };
+const miningW = () => { const i = S.rooms.indexOf('mining'); const p = i >= 0 ? slotW(i) : sw([T().len / 3, 0, 0]); return [p[0], p[1] + 6, p[2]]; };
 
 // ---------- Dessin ----------
 // Le fond 2D ne contient que les astres : on ne le redessine (et ne le renvoie au GPU) que si la vue,
@@ -1244,14 +1291,24 @@ function glowAt(x, y, r, col, a = 1) {
   const g = f2.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`);
   f2.fillStyle = g; f2.beginPath(); f2.arc(x, y, r, 0, TAU); f2.fill();
 }
+function edgeMark(p, col, sz) {
+  const q = project(p), cx = VW / 2, cy = VH / 2, dx = q[0] - cx, dy = q[1] - cy;
+  if (Math.abs(dx) < cx && Math.abs(dy) < cy) return;
+  const k = Math.min((cx - 9) / Math.max(1e-3, Math.abs(dx)), (cy - 9) / Math.max(1e-3, Math.abs(dy)));
+  const x = cx + dx * k, y = cy + dy * k, a = Math.atan2(dy, dx), al = 0.55 + 0.45 * Math.sin(t * 7);
+  f2.fillStyle = `rgba(${col},${al})`; f2.beginPath();
+  f2.moveTo(x + Math.cos(a) * sz, y + Math.sin(a) * sz);
+  f2.lineTo(x + Math.cos(a + 2.5) * sz, y + Math.sin(a + 2.5) * sz); f2.lineTo(x + Math.cos(a - 2.5) * sz, y + Math.sin(a - 2.5) * sz); f2.fill();
+  glowAt(x, y, sz * 2, col, al * 0.5);
+}
 function drawFx() {
   f2.setTransform(DPR * LAYER, 0, 0, DPR * LAYER, 0, 0); f2.clearRect(0, 0, VW, VH);
   f2.globalCompositeOperation = 'lighter'; f2.lineCap = 'round';
   drawSceneFx();
   const eng = workers('engine');
   for (const e of T().engines) {
-    const p0 = add(ship, e.p), len = 18 + Math.random() * 8 + eng * 5;
-    const a = project(p0), b = project(add(p0, [-len, 0, 0]));
+    const p0 = sw(e.p), len = 18 + Math.random() * 8 + eng * 5;
+    const a = project(p0), b = project(add(p0, rotY([-len, 0, 0])));
     for (let k = 3; k >= 1; k--) {
       const gr = f2.createLinearGradient(a[0], a[1], b[0], b[1]);
       gr.addColorStop(0, k === 1 ? 'rgba(255,255,240,.9)' : `rgba(${e.col},.5)`); gr.addColorStop(1, `rgba(${e.col},0)`);
@@ -1290,7 +1347,12 @@ function drawFx() {
     }
   }
   if (wreck && Math.sin(t * 5) > 0) { const a = project([wreck.x, wreck.y + 4, wreck.z]); glowAt(a[0], a[1], 6, '80,255,120', 0.8); }
-  if (Math.sin(t * 2.5) > 0.5) { const a = project(add(ship, [T().len / 2 - 10, 0, 0])); glowAt(a[0], a[1], 4, '80,255,120', 1); }
+  // repères au bord de la vue : ce qui approche hors champ (pas dans les fenêtres de suivi)
+  if (!TRACK) {
+    for (const e of enemies) edgeMark([e.x, e.y, e.z], ETYPE[e.type || 'chasseur'].glow, e.type === 'amiral' ? 9 : 6);
+    if (wreck) edgeMark([wreck.x, wreck.y, wreck.z], '80,255,120', 5);
+  }
+  if (Math.sin(t * 2.5) > 0.5) { const a = project(sw([T().len / 2 - 10, 0, 0])); glowAt(a[0], a[1], 4, '80,255,120', 1); }
   for (const p of parts) { const a = project([p.x, p.y, p.z]); f2.fillStyle = `rgba(${p.c},${p.l})`; f2.fillRect(a[0] - 1, a[1] - 1, 2.2, 2.2); }
   f2.globalCompositeOperation = 'source-over';
 }
@@ -1304,20 +1366,20 @@ function draw3D() {
   const tr = T(), R = tr.room, alarm = enemies.length || boarders.length ? 0.5 + 0.5 * Math.sin(t * 6) : 0;
   const drawBody = (o, col, em) => {
     const bob = o.moving ? Math.abs(Math.sin(t * 12 + o.x)) * 0.8 : 0;
-    const x = ship[0] + o.x, y = ship[1] + o.y + bob, z = ship[2] + o.z;
-    draw(M.body, x, y, z, o.face || 0, col, em); draw(M.head, x, y, z, o.face || 0, [1, 1, 1], 0.3);
+    const [x, y, z] = sw([o.x, o.y + bob, o.z]), f = (o.face || 0) + shipYaw;
+    draw(M.body, x, y, z, f, col, em); draw(M.head, x, y, z, f, [1, 1, 1], 0.3);
   };
   const drawCrew = cr => {
     const col = cr.hp < 40 && Math.sin(t * 12) > 0 ? [1, 0.15, 0.15] : c01(working(cr) ? ROOMDEF[S.rooms[cr.room]].col : ROOMDEF.quarters.col);
     drawBody(cr, col, 0.45);
   };
   const drawBoarder = b => drawBody(b, [1, 0.12, 0.1], 0.7);
-  draw(hullMesh(S.tier), ship[0], ship[1], ship[2]);
+  draw(hullMesh(S.tier), ship[0], ship[1], ship[2], shipYaw);
   for (const cr of S.crew) if (cr.in < 0) drawCrew(cr);
   // 1) les ouvertures visibles des salles marquent le masque stencil (la coque devant les cache naturellement)
   gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.ALWAYS, 1, 0xff); gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
   gl.colorMask(false, false, false, false); gl.depthMask(false);
-  tr.slots.forEach((s, i) => { const p = slotW(i); draw(openMesh(R), p[0], p[1], p[2]); });
+  tr.slots.forEach((s, i) => { const p = slotW(i); draw(openMesh(R), p[0], p[1], p[2], shipYaw); });
   gl.colorMask(true, true, true, true);
   // 2) l'intérieur des salles est peint dans le trou, du plus loin au plus proche
   gl.stencilFunc(gl.EQUAL, 1, 0xff); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP); gl.disable(gl.DEPTH_TEST);
@@ -1325,22 +1387,24 @@ function draw3D() {
   for (const i of order) {
     const p = slotW(i), fy = p[1] - R.h, ty = S.rooms[i], hv = hoverSlot === i ? 1.5 : 1;
     const dmg = 0.35 + 0.65 * (S.rh[i] / 100), fl = S.fire[i] * (0.6 + 0.4 * Math.sin(t * 17 + i));
-    draw(shellMesh(R), p[0], fy, p[2], 0, [dmg + fl, dmg + fl * 0.4, dmg]);
-    if (!ty) { draw(floorMesh(R), p[0], fy, p[2], 0, [0.3 * hv, 0.25 * hv, 0.08]); draw(emptyMesh(R), p[0], fy, p[2], 0, [hv, hv, hv], hoverSlot === i ? 0.5 : 0); }
+    const sh = shellParts(R), wc = [dmg + fl, dmg + fl * 0.4, dmg];
+    draw(sh.floor, p[0], fy, p[2], shipYaw, wc);
+    for (const w of sh.walls) if (dot(rotY(w.n), VIEWD) < 0) draw(w.m, p[0], fy, p[2], shipYaw, wc);
+    if (!ty) { draw(floorMesh(R), p[0], fy, p[2], shipYaw, [0.3 * hv, 0.25 * hv, 0.08]); draw(emptyMesh(R), p[0], fy, p[2], shipYaw, [hv, hv, hv], hoverSlot === i ? 0.5 : 0); }
     else {
       const col = c01(ROOMDEF[ty].col);
-      draw(floorMesh(R), p[0], fy, p[2], 0, [col[0] * 0.75 * hv * dmg + alarm * 0.4 + fl, col[1] * 0.75 * hv * dmg + fl * 0.4, col[2] * 0.75 * hv * dmg]);
+      draw(floorMesh(R), p[0], fy, p[2], shipYaw, [col[0] * 0.75 * hv * dmg + alarm * 0.4 + fl, col[1] * 0.75 * hv * dmg + fl * 0.4, col[2] * 0.75 * hv * dmg]);
       const fm = furnMesh(ty, R);
-      draw(fm.furn, p[0], fy, p[2], 0, [1.3 * dmg, 1.3 * dmg, 1.3 * dmg], 0.15);
+      draw(fm.furn, p[0], fy, p[2], shipYaw, [1.3 * dmg, 1.3 * dmg, 1.3 * dmg], 0.15);
       const pu = roomOK(i) ? (ty === 'engine' ? 0.6 + 0.4 * Math.sin(t * 4) : 0.85 + 0.15 * Math.sin(t * 3 + i)) : (Math.random() < 0.1 ? 1 : 0.1);
-      draw(fm.glow, p[0], fy, p[2], 0, [pu * 1.4, pu * 1.4, pu * 1.4]);
+      draw(fm.glow, p[0], fy, p[2], shipYaw, [pu * 1.4, pu * 1.4, pu * 1.4]);
     }
     const inside = [...S.crew.filter(cr => cr.in === i), ...boarders.filter(b => b.in === i)];
-    inside.sort((a, b) => depthOf([a.x, a.y, a.z]) - depthOf([b.x, b.y, b.z])).forEach(o => (o.pirate ? drawBoarder : drawCrew)(o));
+    inside.sort((a, b) => depthOf(rotY([a.x, a.y, a.z])) - depthOf(rotY([b.x, b.y, b.z]))).forEach(o => (o.pirate ? drawBoarder : drawCrew)(o));
   }
   gl.disable(gl.STENCIL_TEST); gl.depthMask(true); gl.enable(gl.DEPTH_TEST);
   // 3) liserés autour des ouvertures, tourelle, ennemis
-  tr.slots.forEach((s, i) => { const p = slotW(i); draw(rimMesh(R), p[0], p[1], p[2], 0, S.fire[i] > 0 ? [1.6, 0.6, 0.3] : [1, 1, 1], 0.6); });
+  tr.slots.forEach((s, i) => { const p = slotW(i); draw(rimMesh(R), p[0], p[1], p[2], shipYaw, S.fire[i] > 0 ? [1.6, 0.6, 0.3] : [1, 1, 1], 0.6); });
   const tp = turretW(); draw(M.turret, tp[0], tp[1], tp[2], turretAng);
   for (const e of enemies) draw(e.type === 'amiral' ? M.boss : M.enemy, e.x, e.y, e.z, e.ry, e.flash > 0 ? [3, 3, 3] : ETYPE[e.type || 'chasseur'].tint);
   gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST);
@@ -1364,7 +1428,9 @@ function renderAscii() {
   if (bgDirty) { upload(2, bgTex, bg); bgDirty = false; }
   upload(3, fxTex, fx);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fboTex);
-  const cs = CELLS[S.cell], f = S.fx, cw = cs[0] * DPR, ch = cs[1] * DPR, bh = lensUniform();
+  const CLR = isClear() ? 1 : 0; document.body.classList.toggle('clear', !!CLR);
+  if (CLR) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
+  const cs = CELLS[S.cell], f = S.fx, cw = cs[0] * DPR, ch = cs[1] * DPR, bh = CLR ? [0, 0, 0] : lensUniform();
   const gli = Math.min(1, glitch * 2 * FXOPT.glitch.v[f.glitch]);
   gl.bindVertexArray(vaoQ);
   // passe 1 : une case = un texel
@@ -1373,13 +1439,13 @@ function renderAscii() {
   gl.uniform2f(UC.uRes, W, H); gl.uniform2f(UC.uCell, cw, ch); gl.uniform3fv(UC.uBH, bh); gl.uniform2f(UC.uCam, camX, camY); gl.uniform1f(UC.uDpr, DPR);
   gl.uniform1f(UC.uTime, t); gl.uniform1f(UC.uGlitch, gli);
   gl.uniform1f(UC.uEdge, FXOPT.edge.v[f.edge]); gl.uniform1f(UC.uGamma, FXOPT.gamma.v[f.gamma]);
-  gl.uniform1f(UC.uBloom, FXOPT.bloom.v[f.bloom]); gl.uniform1f(UC.uMode, f.mode);
+  gl.uniform1f(UC.uBloom, FXOPT.bloom.v[f.bloom]); gl.uniform1f(UC.uMode, f.mode); gl.uniform1f(UC.uClear, CLR);
   if (!RAW) gl.drawArrays(gl.TRIANGLES, 0, 3);
   // passe 2 : glyphes à l'écran
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.useProgram(PA);
   gl.uniform2f(UA('uRes'), W, H); gl.uniform2f(UA('uCell'), cw, ch); gl.uniform3fv(UA('uBH'), bh); gl.uniform2f(UA('uCam'), camX, camY); gl.uniform1f(UA('uDpr'), DPR);
   gl.uniform1f(UA('uTime'), t); gl.uniform1f(UA('uGlitch'), gli);
-  gl.uniform1f(UA('uScan'), FXOPT.scan.v[f.scan]); gl.uniform1f(UA('uRaw'), RAW ? 1 : 0);
+  gl.uniform1f(UA('uScan'), FXOPT.scan.v[f.scan]); gl.uniform1f(UA('uRaw'), RAW ? 1 : 0); gl.uniform1f(UA('uClear'), CLR);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.bindVertexArray(null);
 }
@@ -1417,10 +1483,50 @@ function burst(p, col, n, sp = 40) {
   for (let k = 0; k < n; k++) { const v = nrm([Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5]), s = Math.random() * sp / zoom; parts.push({ x: p[0], y: p[1], z: p[2], vx: v[0] * s, vy: v[1] * s, vz: v[2] * s, l: 1, c: col }); }
   if (parts.length > 500) parts.splice(0, parts.length - 500);
 }
+// Point d'entrée (coordonnées de la vue) en amont du défilement : au bord de la vue, plus « extra » pixels.
+// En mode bureau, il est ramené sur l'écran pour qu'on puisse voir l'objet arriver.
+function flowScreen() {
+  const q = project(ship), f = project(add(ship, leftDir)); let fx = f[0] - q[0], fy = f[1] - q[1]; const l = Math.hypot(fx, fy) || 1;
+  return [fx / l, fy / l];
+}
+function onDesk(x, y, m = 40) {
+  if (!IS_DESK) return [x, y];
+  const sc = window.screen, l = (sc.availLeft || 0) - camX, tp = (sc.availTop || 0) - camY;
+  return [Math.max(l + m, Math.min(l + sc.availWidth - m, x)), Math.max(tp + m, Math.min(tp + sc.availHeight - m, y))];
+}
+function upstream(extra, spread) {
+  const [fx, fy] = flowScreen(), cx = VW / 2, cy = VH / 2;
+  const te = Math.min(Math.abs(fx) > 1e-3 ? cx / Math.abs(fx) : 1e9, Math.abs(fy) > 1e-3 ? cy / Math.abs(fy) : 1e9);
+  const r = (Math.random() - 0.5) * 2 * spread;
+  return onDesk(cx - fx * (te + extra) - fy * r, cy - fy * (te + extra) + fx * r);
+}
+// point au hasard sur le bureau, à une certaine distance de la fenêtre du vaisseau
+// (plusieurs tirages : on garde le plus éloigné une fois ramené sur l'écran, utile si la fenêtre est dans un coin)
+function farPoint(d0, d1) {
+  let best = null, bd = -1;
+  for (let k = 0; k < 12; k++) {
+    const a = Math.random() * TAU, d = d0 + Math.random() * (d1 - d0);
+    const q = onDesk(VW / 2 + Math.cos(a) * d, VH / 2 + Math.sin(a) * d * 0.7), dd = Math.hypot(q[0] - VW / 2, q[1] - VH / 2);
+    if (dd > bd) { bd = dd; best = q; }
+    if (dd >= d0) break;
+  }
+  return best;
+}
+// un objet a quitté la scène : hors de la vue (marge m) et en train de s'en éloigner, ou très loin
+function gone(p, m, v) {
+  const q = project(p);
+  if (q[0] > -m && q[0] < VW + m && q[1] > -m && q[1] < VH + m) return false;
+  const dx = q[0] - VW / 2, dy = q[1] - VH / 2;
+  if (Math.hypot(dx, dy) > 2500) return true;
+  const pv = v ? project(add(p, v)) : q;
+  return dx * (pv[0] - q[0]) + dy * (pv[1] - q[1]) > 0;
+}
+const inView = (p, m = 0) => { const q = project(p); return q[0] > -m && q[0] < VW + m && q[1] > -m && q[1] < VH + m; };
+let entSeq = 0;
 function spawnAsteroid() {
   const rich = S.node === 'riche';
   const r = 6 + Math.random() * 8 + (Math.random() < (rich ? 0.3 : 0.1) ? 6 : 0), hp = (r * r * 0.18 + 4) * S.sector;
-  const p = unproject(20 + Math.random() * (VW - 40), -20 - r * zoom, (Math.random() - 0.5) * 30);
+  const sp0 = upstream(r * zoom + 10, VW * 0.4), p = unproject(sp0[0], sp0[1], (Math.random() - 0.5) * 30);
   const sp = (8 + Math.random() * 10) / zoom, v = Math.random() * 100;
   asteroids.push({ id: ++astId, v, x: p[0], y: p[1], z: p[2], r, vx: leftDir[0] * sp, vz: leftDir[2] * sp, rot: 0, vr: (Math.random() - 0.5) * 0.8, hp, max: hp, flash: 0, mesh: asteroidMesh(r, v) });
 }
@@ -1431,12 +1537,12 @@ function spawnWave() {
   for (let k = 0; k < n; k++) {
     const r = Math.random();
     const type = boss ? 'chasseur' : S.sector >= 3 && r < 0.22 ? 'abordeur' : S.sector >= 2 && r < 0.5 ? 'canonniere' : 'chasseur';
-    const p = unproject(40 + Math.random() * (VW - 80), -30 - k * 25, 8), E = ETYPE[type];
-    enemies.push({ type, x: p[0], y: p[1], z: p[2], hsx: 0.1 + Math.random() * 0.8, hsy: 22 + Math.random() * 60, hp: E.hp * S.sector, cool: 2 + Math.random() * 3, ph: Math.random() * 6, flash: 0, ry: 0 });
+    const q = IS_DESK ? farPoint(BAL.farEnemy[0], BAL.farEnemy[1]) : [40 + Math.random() * (VW - 80), -30 - k * 25], p = unproject(q[0], q[1], 8), E = ETYPE[type];
+    enemies.push({ id: ++entSeq, far: IS_DESK, type, x: p[0], y: p[1], z: p[2], hsx: 0.1 + Math.random() * 0.8, hsy: 22 + Math.random() * 60, hp: E.hp * S.sector, cool: 2 + Math.random() * 3, ph: Math.random() * 6, flash: 0, ry: 0 });
   }
   if (boss) {
-    const p = unproject(VW * 0.6, -60, 8), hp = BAL.bossHp * S.sector;
-    enemies.push({ type: 'amiral', x: p[0], y: p[1], z: p[2], hsx: 0.62, hsy: 62, hp, max: hp, cool: 4, ph: 0, flash: 0, ry: 0 });
+    const q = IS_DESK ? farPoint(BAL.farEnemy[0], BAL.farEnemy[1]) : [VW * 0.6, -60], p = unproject(q[0], q[1], 8), hp = BAL.bossHp * S.sector;
+    enemies.push({ id: ++entSeq, far: IS_DESK, type: 'amiral', x: p[0], y: p[1], z: p[2], hsx: 0.62, hsy: 62, hp, max: hp, cool: 4, ph: 0, flash: 0, ry: 0 });
     log(`ALERTE ! Un vaisseau amiral mène la vague (${hp} PV).`); glitch = 0.8; shake = 0.5; return;
   }
   log(`Alerte ! ${n} pirate(s) en approche.`); glitch = 0.4;
@@ -1569,6 +1675,7 @@ function update(dt) {
   manualCd -= dt;
   const tr = T(), R = tr.room;
   // le vaisseau rejoint le centre de sa fenêtre quand on la déplace
+  steerShip(dt);
   const st = shipTarget(), kf = Math.min(1, dt * 6);
   ship = [ship[0] + (st[0] - ship[0]) * kf, 0, ship[2] + (st[2] - ship[2]) * kf];
 
@@ -1642,7 +1749,7 @@ function update(dt) {
   S.smax = S.node === 'nebuleuse' ? 0 : Math.floor(shp * 1.5);
   S.shield = Math.min(S.smax, S.shield + shp * 0.2 * dt);
   S.cheer = Math.max(0, S.cheer - dt * 0.15); S.grief = Math.max(0, S.grief - dt * 0.1);
-  for (const cr of S.crew.filter(cr => cr.hp <= 0)) { log(`${cr.name} est mort(e).`); burst(add(ship, [cr.x, cr.y + 4, cr.z]), '255,60,60', 10, 20); glitch = 0.3; S.grief = Math.min(40, S.grief + 20); }
+  for (const cr of S.crew.filter(cr => cr.hp <= 0)) { log(`${cr.name} est mort(e).`); burst(sw([cr.x, cr.y + 4, cr.z]), '255,60,60', 10, 20); glitch = 0.3; S.grief = Math.min(40, S.grief + 20); }
   S.crew = S.crew.filter(cr => cr.hp > 0);
   // vaisseau sans équipage : un(e) naufragé(e) finit toujours par être recueilli(e)
   if (!S.crew.length) { rescueT -= dt; if (rescueT <= 0) { const mi = S.rooms.indexOf('mining'), cr = newCrew(mi >= 0 && roomOK(mi) ? mi : T().bridge); placeCrew(cr); S.crew.push(cr); rescueT = 8; log(`Vaisseau à la dérive... ${cr.name} (${TRAITS[cr.trait].n}), naufragé(e), prend les commandes.`); } } else rescueT = 8;
@@ -1680,13 +1787,16 @@ function update(dt) {
     if (a === target && miners > 0) { a.hp -= miners * 2.5 * S.lv.laser * (1 + 0.15 * tl('forage')) * dt; if (Math.random() < dt * 25) burst([a.x, a.y, a.z], '255,200,90', 1, 30); }
   }
   for (const a of asteroids.filter(a => a.hp <= 0)) { const gain = Math.round(a.max * 0.9 * oreMul); S.ore += gain; prog('mine', gain); log(`+${gain}⛏`); burst([a.x, a.y, a.z], '200,160,110', 26, 50); }
-  const gone = (p, m) => { const q = project(p); return q[1] > VH + m || q[0] < -400 || q[0] > VW + 400 || q[1] < -600; };
-  for (const a of asteroids) if (a.hp <= 0 || gone([a.x, a.y, a.z], 40)) { a.dead = true; freeMesh(a.mesh); }
+  for (const a of asteroids) if (a.hp <= 0 || gone([a.x, a.y, a.z], 40, [a.vx, 0, a.vz])) { a.dead = true; freeMesh(a.mesh); }
   asteroids = asteroids.filter(a => !a.dead);
   if (target && !asteroids.includes(target)) target = null;
 
   wreckT -= dt * (S.node === 'cimetiere' ? 3 : 1);
-  if (!wreck && wreckT <= 0) { const p = unproject(40 + Math.random() * (VW - 80), -30, 0); wreck = { x: p[0], y: p[1], z: p[2], hp: 6 }; log('Épave détectée ! Clique dessus pour la fouiller.'); }
+  if (!wreck && wreckT <= 0) {
+    // en mode bureau, l'épave apparaît loin sur le bureau et dérive jusqu'au vaisseau (une fenêtre la suit)
+    const q = IS_DESK ? farPoint(BAL.farWreck, BAL.farWreck * 1.6) : upstream(30, VW * 0.3), p = unproject(q[0], q[1], 0);
+    wreck = { id: ++entSeq, x: p[0], y: p[1], z: p[2], hp: 6, life: 0, seen: !IS_DESK }; log('Épave détectée ! Clique dessus pour la fouiller.');
+  }
   // les mineurs fouillent d'eux-mêmes l'épave visible, plus lentement qu'au clic
   if (wreck && miners > 0) {
     const q = project([wreck.x, wreck.y, wreck.z]);
@@ -1696,7 +1806,15 @@ function update(dt) {
       if (wreck.hp <= 0) lootWreck(true);
     }
   }
-  if (wreck) { const sp = 8 / zoom; wreck.x += leftDir[0] * sp * dt; wreck.z += leftDir[2] * sp * dt; if (gone([wreck.x, wreck.y, wreck.z], 30)) { wreck = null; wreckT = 30 + Math.random() * 30; } }
+  if (wreck) {
+    // hors de la vue, l'épave dérive vers le vaisseau ; une fois en vue, elle suit le défilement de l'espace
+    const wp = [wreck.x, wreck.y, wreck.z];
+    if (inView(wp, -10)) wreck.seen = true;
+    let dir = leftDir, sp = 8 / zoom;
+    if (!wreck.seen) { const dx = ship[0] - wreck.x, dz = ship[2] - wreck.z, l = Math.hypot(dx, dz) || 1; dir = [dx / l, 0, dz / l]; sp = BAL.wreckDrift / zoom; }
+    wreck.x += dir[0] * sp * dt; wreck.z += dir[2] * sp * dt; wreck.life = (wreck.life || 0) + dt;
+    if ((wreck.seen && gone(wp, 30, leftDir)) || wreck.life > 240) { wreck = null; wreckT = 30 + Math.random() * 30; }
+  }
 
   // ----- pirates -----
   if (!enemies.length && S.node !== 'marchand') {
@@ -1706,6 +1824,13 @@ function update(dt) {
   const sp0 = project(ship);
   for (const e of enemies) {
     e.flash -= dt; e.ph += dt;
+    if (e.far) {   // approche depuis le bureau, à vitesse constante, sans tirer
+      const h = unproject(VW * (e.type === 'abordeur' ? 0.8 : e.hsx), e.type === 'abordeur' ? 40 : e.hsy, 8), dx = h[0] - e.x, dz = h[2] - e.z, d = Math.hypot(dx, dz);
+      const st = Math.min(d, BAL.approach / zoom * dt); e.x += dx / (d || 1) * st; e.z += dz / (d || 1) * st;
+      e.ry = Math.atan2(dz, -dx);
+      if (d < 50 / zoom) e.far = false;
+      continue;
+    }
     if (e.type === 'abordeur') {
       const h = unproject(sp0[0] + 30, sp0[1] - 8, 8);
       e.x += (h[0] - e.x) * Math.min(1, dt * 0.5); e.z += (h[2] - e.z) * Math.min(1, dt * 0.5);
@@ -1725,7 +1850,8 @@ function update(dt) {
   }
   enemies = enemies.filter(e => !e.docked);
   const dShip = e => Math.hypot(e.x - ship[0], e.z - ship[2]);
-  const near = enemies.length ? enemies.reduce((a, b) => (dShip(a) < dShip(b) ? a : b)) : null;
+  const close = enemies.filter(e => !e.far && inView([e.x, e.y, e.z], 10));   // la tourelle ne vise que ce qui est en vue
+  const near = close.length ? close.reduce((a, b) => (dShip(a) < dShip(b) ? a : b)) : null;
   const tw = turretW();
   const want = near ? Math.atan2(-(near.z - tw[2]), near.x - tw[0]) : Math.sin(t * 0.4) * 0.4;
   let da = want - turretAng; while (da > Math.PI) da -= TAU; while (da < -Math.PI) da += TAU;
@@ -1765,7 +1891,7 @@ function update(dt) {
     S.rh[i] = Math.max(0, S.rh[i] - 2.5 * dt);
     const def = S.crew.filter(cr => cr.in === i);
     b.cd -= dt;
-    if (b.cd <= 0 && def.length) { const v = def[Math.random() * def.length | 0]; v.hp -= 8 + S.sector * 1.5; b.cd = 1.4; burst(add(ship, [v.x, v.y + 4, v.z]), '255,60,60', 4, 15); }
+    if (b.cd <= 0 && def.length) { const v = def[Math.random() * def.length | 0]; v.hp -= 8 + S.sector * 1.5; b.cd = 1.4; burst(sw([v.x, v.y + 4, v.z]), '255,60,60', 4, 15); }
     b.hp -= def.reduce((sum, cr) => sum + eff(cr, 'guns') * (cr.task === 'fight' ? 8 : 4), 0) * dt;
     if (S.rh[i] <= 0 && Math.random() < dt * 0.3) b.slot = Math.random() * tr.slots.length | 0;
     // déambulation dans la salle
@@ -1776,7 +1902,7 @@ function update(dt) {
     b.in = tr.slots.findIndex(q => Math.abs(b.x - q.x) < R.w / 2 - 0.5 && Math.abs(b.z - q.z) < R.d / 2 - 0.5);
     b.y = (b.in >= 0 ? tr.slots[b.in].y : sd.y) - R.h;
   }
-  for (const b of boarders.filter(b => b.hp <= 0)) { const s = 6 * S.sector; S.scrap += s; S.cheer = Math.min(30, S.cheer + 5); prog('board'); log(`Pirate maîtrisé à bord. +${s}⚙`); burst(add(ship, [b.x, b.y + 4, b.z]), '255,60,60', 12, 20); }
+  for (const b of boarders.filter(b => b.hp <= 0)) { const s = 6 * S.sector; S.scrap += s; S.cheer = Math.min(30, S.cheer + 5); prog('board'); log(`Pirate maîtrisé à bord. +${s}⚙`); burst(sw([b.x, b.y + 4, b.z]), '255,60,60', 12, 20); }
   boarders = boarders.filter(b => b.hp > 0);
 
   // ----- événements -----
@@ -1802,7 +1928,7 @@ function slotAt(mx, my) {
   let best = -1, bd = 1e9;
   tr.slots.forEach((s, i) => {
     const p = slotW(i), cs = [];
-    for (const dx of [-1, 1]) for (const dz of [-1, 1]) for (const dy of [-R.h, 0]) cs.push(project([p[0] + dx * R.w / 2, p[1] + dy, p[2] + dz * R.d / 2]));
+    for (const dx of [-1, 1]) for (const dz of [-1, 1]) for (const dy of [-R.h, 0]) cs.push(project(add(p, rotY([dx * R.w / 2, dy, dz * R.d / 2]))));
     const x0 = Math.min(...cs.map(c => c[0])), x1 = Math.max(...cs.map(c => c[0])), y0 = Math.min(...cs.map(c => c[1])), y1 = Math.max(...cs.map(c => c[1]));
     if (mx >= x0 && mx <= x1 && my >= y0 && my <= y1) { const c = project(p), d = Math.hypot(c[0] - mx, c[1] - my); if (d < bd) { bd = d; best = i; } }
   });
@@ -1813,8 +1939,8 @@ function pick(mx, my) {
   for (const e of enemies) if (near([e.x, e.y, e.z], 14)) return ['enemy', e];
   if (wreck && near([wreck.x, wreck.y, wreck.z], 18)) return ['wreck', wreck];
   for (const a of asteroids) if (near([a.x, a.y, a.z], a.r * zoom + 6)) return ['ast', a];
-  for (const b of boarders) if (near(add(ship, [b.x, b.y + 4, b.z]), 6)) return ['boarder', b];
-  for (const cr of S.crew) if (near(add(ship, [cr.x, cr.y + 4, cr.z]), 5)) return ['crew', cr];
+  for (const b of boarders) if (near(sw([b.x, b.y + 4, b.z]), 6)) return ['boarder', b];
+  for (const cr of S.crew) if (near(sw([cr.x, cr.y + 4, cr.z]), 5)) return ['crew', cr];
   const si = slotAt(mx, my); if (si >= 0) return ['slot', si];
   return null;
 }
@@ -1853,7 +1979,7 @@ function handleClick(mx, my) {
   if (!p) return;
   if (p[0] === 'enemy') { if (manualCd > 0) return; fire(turretTip(), [p[1].x, p[1].y, p[1].z], 2 * S.lv.guns, true, 400); manualCd = 0.7; }
   else if (p[0] === 'ast') { const a = p[1]; target = a; a.hp -= 1 + S.lv.laser; a.flash = 0.08; S.ore += 1; burst([a.x, a.y, a.z], '255,220,150', 6, 30); }
-  else if (p[0] === 'boarder') { const b = p[1]; b.hp -= 3 * S.lv.guns; burst(add(ship, [b.x, b.y + 4, b.z]), '120,230,255', 5, 15); }
+  else if (p[0] === 'boarder') { const b = p[1]; b.hp -= 3 * S.lv.guns; burst(sw([b.x, b.y + 4, b.z]), '120,230,255', 5, 15); }
   else if (p[0] === 'wreck') {
     wreck.hp--; burst([wreck.x, wreck.y, wreck.z], '120,255,140', 8, 30);
     if (wreck.hp <= 0) lootWreck(false);
@@ -1941,7 +2067,10 @@ function doAction(a, d) {
   if (a === 'tech') { const k = d.k, c = techCost(k); if (TECH[k] && tl(k) < TECH_MAX && canPay(c)) { pay(c); S.tech[k] = tl(k) + 1; log(`Recherche : ${TECH[k].n} niveau ${S.tech[k]}.`); } }
   if (a === 'autopost') S.autoPost = !S.autoPost;
   if (a === 'cell') S.cell = +d.k;
-  if (a === 'fx') S.fx[d.k] = +d.v;
+  if (a === 'fx') {
+    const was = S.fx[d.k]; S.fx[d.k] = +d.v;
+    if (d.k === 'fond' && was !== S.fx.fond && IS_DESK && window.vd) { save(); window.vd.send('clear', S.fx.fond === 1); }
+  }
   if (a === 'reset') { localStorage.removeItem('voiddrift5'); localStorage.removeItem('voiddrift4'); localStorage.removeItem('voiddrift5.bak'); saveT = 1e9; location.reload(); }
 }
 
@@ -2018,7 +2147,7 @@ function panelHTML(tb) {
     h += `<div class="dim" style="margin-top:4px">${bossSector() ? '☠ Un vaisseau amiral garde ce secteur.' : `Prochain vaisseau amiral : secteur ${nb}.`} Pirates abattus : ${S.kills || 0}.</div>`;
   } else if (tb === 'fx') {
     h += `<h4>Shader ASCII</h4><div class="row"><span style="width:62px">Finesse</span>${CELLS.map((cs, i) => btn(`${cs[0]}×${cs[1]}`, `data-a="cell" data-k="${i}"`, true, S.cell === i ? 'style="background:#8fe3"' : '')).join('')}</div>`;
-    for (const [k, o] of Object.entries(FXOPT))
+    for (const [k, o] of Object.entries(FXOPT)) if (!o.desk || (IS_DESK && window.vd))
       h += `<div class="row"><span style="width:62px">${o.label}</span>${o.n.map((n, i) => btn(n, `data-a="fx" data-k="${k}" data-v="${i}"`, true, S.fx[k] === i ? 'style="background:#8fe3"' : '')).join('')}</div>`;
   } else if (tb === 'build') {
     h += `<h4>Construire · emplacement ${buildSlot + 1}</h4>`;
@@ -2114,14 +2243,14 @@ const chan = IS_DESK && 'BroadcastChannel' in window ? new BroadcastChannel('voi
 let snap = null;
 function sendSnapshot() {
   chan.postMessage({ snap: {
-    S, enemies, bullets, parts, wreck, ship, zoom, t, glitch, shake, turretAng, shieldHit,
+    S, enemies, bullets, parts, wreck, ship, zoom, t, glitch, shake, turretAng, shieldHit, shipYaw,
     boarders: boarders.map(b => ({ pirate: true, slot: b.slot, in: b.in, x: b.x, y: b.y, z: b.z, face: b.face, moving: b.moving, hp: b.hp })),
     ast: asteroids.map(a => ({ id: a.id, v: a.v, x: a.x, y: a.y, z: a.z, r: a.r, rot: a.rot, flash: a.flash, hp: a.hp })),
     target: target ? target.id : 0,
   } });
 }
 function applySnapshot(m, light) {
-  ({ S, enemies, bullets, parts, wreck, ship, zoom, t, glitch, shake, turretAng, shieldHit, boarders } = m);
+  ({ S, enemies, bullets, parts, wreck, ship, zoom, t, glitch, shake, turretAng, shieldHit, boarders } = m); shipYaw = m.shipYaw || 0;
   if (light) { asteroids = m.ast; return; }
   const keep = new Map();
   for (const a of m.ast) { a.mesh = astMeshes.get(a.id) || asteroidMesh(a.r, a.v); keep.set(a.id, a.mesh); }
@@ -2295,6 +2424,40 @@ if (ROLE === 'ship') setInterval(() => {
   simTick(); if (chan) sendSnapshot();
 }, 100);
 
+// Fenêtres de suivi (application de bureau) : les objets hors de la fenêtre du vaisseau sont regroupés
+// et le processus principal place une petite fenêtre sur chaque groupe, qui le suit sur le bureau.
+let trackT = 0, trackLast = '';
+function sendTrackers(dt) {
+  if (ROLE !== 'ship' || !window.vd) return;
+  if ((trackT -= dt) > 0) return; trackT = 0.05;
+  const ents = [];
+  if (S.fx.suivi === 0) {
+    const add1 = (id, p, r) => { if (inView(p, -r)) return; const q = project(p); ents.push({ id, x: camX + q[0], y: camY + q[1], r }); };
+    for (const e of enemies) add1(e.id || 0, [e.x, e.y, e.z], e.type === 'amiral' ? 45 : 18);
+    if (wreck) add1(wreck.id || 0, [wreck.x, wreck.y, wreck.z], 22);
+  }
+  const groups = [];
+  for (const e of ents.sort((a, b) => a.id - b.id)) {
+    const g = groups.find(g => e.x > g.x0 - 150 && e.x < g.x1 + 150 && e.y > g.y0 - 120 && e.y < g.y1 + 120);
+    if (g) { g.x0 = Math.min(g.x0, e.x - e.r); g.x1 = Math.max(g.x1, e.x + e.r); g.y0 = Math.min(g.y0, e.y - e.r); g.y1 = Math.max(g.y1, e.y + e.r); }
+    else groups.push({ k: 't' + e.id, x0: e.x - e.r, x1: e.x + e.r, y0: e.y - e.r, y1: e.y + e.r });
+  }
+  const q40 = v => Math.ceil(v / 40) * 40;   // tailles arrondies : la vue ne réalloue pas ses textures à chaque pas
+  const out = groups.slice(0, BAL.maxTrack).map(g => {
+    const w = Math.min(420, q40(g.x1 - g.x0 + 110)), h = Math.min(300, q40(g.y1 - g.y0 + 90));
+    return { k: g.k, x: Math.round((g.x0 + g.x1 - w) / 2), y: Math.round((g.y0 + g.y1 - h) / 2), w, h };
+  });
+  const msg = JSON.stringify(out);
+  if (msg !== trackLast || out.length) { trackLast = msg; window.vd.send('track', out); }
+}
+// étiquette d'une fenêtre de suivi : ce qu'elle montre
+let tagT = 0;
+function trackTag(dt) {
+  if (!TRACK || (tagT -= dt) > 0) return; tagT = 0.3;
+  const seen = enemies.filter(e => inView([e.x, e.y, e.z], 10)), boss = seen.some(e => e.type === 'amiral');
+  const w = wreck && inView([wreck.x, wreck.y, wreck.z], 10);
+  toast.textContent = boss ? '☠ VAISSEAU AMIRAL' : seen.length ? `⚠ ${seen.length} pirate${seen.length > 1 ? 's' : ''} en approche` : w ? '◇ épave à la dérive' : '';
+}
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now; lastFrameAt = Date.now();
   if (ROLE === 'plan') {
@@ -2302,12 +2465,13 @@ function frame(now) {
     planT -= dt; if (planT <= 0) { renderPlan(); planT = 0.12; }
     requestAnimationFrame(frame); return;
   }
-  resizeView(); updateCam();
+  resizeView(); updateCam(); if (ROLE === 'ship') trackWindow(dt);
   if (ROLE === 'view') { if (snap) { applySnapshot(snap); snap = null; } }
   else simTick();
   jx = shake > 0 ? (Math.random() - 0.5) * shake * 10 : 0; jy = shake > 0 ? (Math.random() - 0.5) * shake * 10 : 0;
   drawBg(); drawFx(); draw3D(); renderAscii(); updateTip();
   if (ROLE === 'ship' && chan) sendSnapshot();
+  sendTrackers(dt); trackTag(dt);
   requestAnimationFrame(frame);
 }
 if (ROLE === 'ship') ui();

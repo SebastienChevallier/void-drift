@@ -20,7 +20,7 @@
   "build": {
     "appId": "io.github.sebastienchevallier.voiddrift",
     "productName": "VOID DRIFT",
-    "files": ["main.js", "package.json"],
+    "files": ["main.js", "preload.js", "package.json"],
     "extraResources": [{ "from": "../void-drift.html", "to": "void-drift.html" }],
     "asarUnpack": ["node_modules/koffi/**"],
     "icon": "build/icon.png",

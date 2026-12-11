@@ -3,7 +3,7 @@
 // - Fenêtres « caméra » : d'autres vues sur le même espace (icône de la zone de notification
 //   ou onglet NAV > Nouvelle caméra).
 // Les fenêtres vivent au niveau du bureau : juste au-dessus du fond d'écran, sous les applications.
-const { app, BrowserWindow, Tray, Menu, screen, nativeImage, powerMonitor } = require('electron');
+const { app, BrowserWindow, Tray, Menu, screen, nativeImage, powerMonitor, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -14,6 +14,9 @@ const LAYOUT = () => path.join(app.getPath('userData'), 'layout.json');
 const BAR = 19;
 let ship = null, plan = null, tray = null;
 const views = new Set();
+// fenêtres de suivi : réutilisées (masquées quand inutiles) plutôt que recréées à chaque pirate
+const trackers = new Map(), trackPool = [];
+let CLEAR = false;   // fond transparent : lu dans les préférences au démarrage
 
 // Dossier de données fixe (sauvegarde, disposition), identique en développement et une fois installé.
 app.setPath('userData', path.join(app.getPath('appData'), 'void-drift'));
@@ -21,7 +24,7 @@ app.setPath('userData', path.join(app.getPath('appData'), 'void-drift'));
 // Une seule partie à la fois : un second lancement ramène simplement les fenêtres existantes.
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 app.on('second-instance', () => allWindows().forEach(w => { w.showInactive(); toDesk(w); }));
-const allWindows = () => [ship, plan, ...views].filter(w => w && !w.isDestroyed());
+const allWindows = () => [ship, plan, ...views, ...trackers.values()].filter(w => w && !w.isDestroyed());
 
 // La partie continue même quand une application recouvre entièrement la fenêtre.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
@@ -90,13 +93,17 @@ function saveLayout() {
 
 // ---------- Fenêtres ----------
 function makeWindow(kind, bounds) {
+  const clear = CLEAR && kind !== 'plan';
   const w = new BrowserWindow({
     ...bounds, minWidth: 200, minHeight: 120, frame: false, resizable: true, skipTaskbar: true,
-    maximizable: false, fullscreenable: false, backgroundColor: '#000000', show: false,
+    maximizable: false, fullscreenable: false, show: false,
+    transparent: clear, backgroundColor: clear ? '#00000000' : '#000000',
     title: kind === 'ship' ? 'VOID//DRIFT' : kind === 'plan' ? 'VOID//DRIFT · plan' : 'VOID//DRIFT · caméra',
-    webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+    webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') },
   });
-  w.loadFile(GAME, kind === 'ship' ? {} : { query: { [kind]: '1' } });
+  const query = kind === 'ship' ? {} : { [kind]: '1' };
+  if (clear) query.clear = '1';
+  w.loadFile(GAME, { query });
   w.once('ready-to-show', () => { w.showInactive(); toDesk(w); });
   // cliquer sur une fenêtre la ramène devant : on la renvoie aussitôt au niveau du bureau
   w.on('focus', () => setTimeout(() => toDesk(w), 30));
@@ -118,6 +125,42 @@ function makeWindow(kind, bounds) {
   }
   return w;
 }
+// ---------- Fenêtres de suivi ----------
+function makeTracker() {
+  const clear = CLEAR;
+  const w = new BrowserWindow({
+    x: 0, y: 0, width: 200, height: 140, frame: false, resizable: false, skipTaskbar: true, focusable: false,
+    maximizable: false, minimizable: false, fullscreenable: false, show: false, hasShadow: false,
+    transparent: clear, backgroundColor: clear ? '#00000000' : '#000000', title: 'VOID//DRIFT · suivi',
+    webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') },
+  });
+  w.loadFile(GAME, { query: clear ? { view: '1', track: '1', clear: '1' } : { view: '1', track: '1' } });
+  w.webContents.on('render-process-gone', () => { if (!w.isDestroyed()) setTimeout(() => w.reload(), 1000); });
+  return w;
+}
+function updateTrackers(list) {
+  if (!Array.isArray(list)) return;
+  const keep = new Set();
+  for (const t of list.slice(0, 6)) {
+    if (!t || typeof t.k !== 'string' || ![t.x, t.y, t.w, t.h].every(Number.isFinite)) continue;
+    keep.add(t.k);
+    let w = trackers.get(t.k), fresh = false;
+    if (!w || w.isDestroyed()) { w = trackPool.pop() || makeTracker(); trackers.set(t.k, w); fresh = true; }
+    w.setBounds({ x: Math.round(t.x), y: Math.round(t.y), width: Math.max(120, Math.round(t.w)), height: Math.max(90, Math.round(t.h)) });
+    if (fresh) { w.showInactive(); toDesk(w); }
+  }
+  for (const [k, w] of trackers) if (!keep.has(k)) { trackers.delete(k); if (!w.isDestroyed()) { w.hide(); trackPool.push(w); } }
+}
+ipcMain.on('vd', (e, ch, data) => {
+  if (!ship || ship.isDestroyed() || e.sender !== ship.webContents) return;   // seule la fenêtre du vaisseau commande
+  if (ch === 'track') updateTrackers(data);
+  if (ch === 'clear') {
+    savePrefs({ ...loadPrefs(), clear: !!data });
+    try { fs.writeFileSync(LAYOUT(), JSON.stringify(layoutNow())); } catch {}
+    app.relaunch(); app.exit(0);
+  }
+});
+
 function newView() {
   const b = ship.getBounds(), wa = screen.getDisplayMatching(b).workArea;
   const width = 360, height = 240;
@@ -175,6 +218,7 @@ function buildTrayMenu() {
 app.whenReady().then(() => {
   // premier lancement de la version installée : le jeu démarre avec Windows (désactivable dans l'icône)
   const prefs = loadPrefs();
+  CLEAR = !!prefs.clear;
   if (!prefs.autoStartAsked && autoStartSupported()) { setAutoStart(true); savePrefs({ ...prefs, autoStartAsked: true }); }
 
   const L = loadLayout();
@@ -198,7 +242,7 @@ app.whenReady().then(() => {
     if (process.env.VD_EVAL) console.log('EVAL', await ship.webContents.executeJavaScript(process.env.VD_EVAL));
     await new Promise(r => setTimeout(r, +(process.env.VD_WAIT || 0)));
     if (process.env.VD_EVAL2) console.log('EVAL2', await ship.webContents.executeJavaScript(process.env.VD_EVAL2));
-    const all = [ship, ...(plan ? [plan] : []), ...views];
+    const all = [ship, ...(plan ? [plan] : []), ...views, ...[...trackers.values()].filter(w => w.isVisible())];
     for (const [i, w] of all.entries()) {
       const img = await w.webContents.capturePage();
       fs.writeFileSync(path.join(process.env.VD_SHOT, `win${i}.png`), img.toPNG());

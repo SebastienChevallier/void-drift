@@ -17,6 +17,8 @@ Tout le jeu tient dans **`void-drift.html`**, sans dépendance ni étape de buil
 - Le monde 3D est projeté en **pixels du bureau**. Pour chaque fenêtre, `camX`/`camY` est la position à l'écran du coin haut-gauche de sa vue, lue via `window.screenX/Y`. `project()`, `unproject()` et la matrice de vue retranchent ce décalage.
 - **Redimensionner** change `VW`/`VH`, et donc le champ de vision. Le zoom ne dépend que de la forme du vaisseau.
 - Le vaisseau vise le centre de sa fenêtre (`shipTarget()`) et le rejoint en douceur.
+- **Cap :** `trackWindow()` mesure la vitesse de la fenêtre du vaisseau sur le bureau ; `steerShip()` en déduit un cap (`shipYaw`), atteint en tournant progressivement, puis le vaisseau revient au cap de repos après `BAL.yawRest` secondes d'immobilité. Tout ce qui est attaché au vaisseau passe par `rotY()` / `sw()` (salles, équipage, moteurs, tourelle, clics). Les salles ont quatre murs séparés et seuls ceux qui tournent le dos à la caméra sont dessinés. L'espace défile à l'opposé du cap (`leftDir`) ; les astéroïdes entrent par le bord amont (`upstream()`).
+- **Apparitions lointaines (application de bureau) :** pirates et épaves apparaissent à plusieurs centaines de pixels sur le bureau (`farPoint()`, ramené sur l'écran), puis approchent : les pirates à vitesse constante sans tirer (`e.far`), les épaves en dérivant vers le vaisseau. La tourelle ne vise que ce qui est dans la vue. Des repères clignotent au bord de chaque vue (`edgeMark()`) pour ce qui est hors champ.
 - Étoiles (hachage par cases de 32 px) et nébuleuse (tuile raccordable de 512 px) sont calculées à partir des coordonnées du bureau. Elles sont donc identiques dans toutes les fenêtres sans aucune synchronisation.
 
 ## Synchronisation entre fenêtres
@@ -28,6 +30,17 @@ Les fenêtres partagent un `BroadcastChannel('voiddrift')` :
 - **`plan` → `ship` :** les actions d'interface (`{ act, d }`), exécutées par `doAction`. C'est le même code que pour les menus de la fenêtre du vaisseau.
 
 Seule la fenêtre `ship` modifie l'état et sauvegarde.
+
+### Pont vers le processus principal
+
+`desktop/preload.js` expose `window.vd.send(canal, données)`. Seuls les messages de la fenêtre du vaisseau sont acceptés :
+
+- **`track`** : liste de rectangles du bureau `{ k, x, y, w, h }`, envoyée toutes les 50 ms par `sendTrackers()`. Les objets hors de la fenêtre du vaisseau sont regroupés (à moins de 150 px les uns des autres), au plus `BAL.maxTrack` groupes, tailles arrondies à 40 px pour éviter de réallouer les textures à chaque pas. `main.js` place une **fenêtre de suivi** (`?view=1&track=1`, sans barre, non focalisable) sur chaque groupe ; les fenêtres inutiles sont masquées et réutilisées.
+- **`clear`** : fond transparent activé ou non. `main.js` l'enregistre dans `prefs.json` et relance le jeu, car une fenêtre Electron ne peut pas devenir transparente après sa création. Les fenêtres transparentes reçoivent `?clear=1`.
+
+### Fond transparent
+
+Avec `uClear`, le shader n'échantillonne plus le ciel ni les astres. La passe des glyphes écrit une couleur à alpha prémultiplié : alpha selon la luminosité, et au moins 0,6 dans toute case qui contient un glyphe, pour rester lisible sur un fond d'écran clair.
 
 ## Rendu
 

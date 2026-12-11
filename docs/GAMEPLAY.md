@@ -65,6 +65,7 @@ Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence : un quart de 
 - **Vagues pirates** toutes les 80 à 120 s (minuterie ⚠ dans la barre), la première après 150 s. Leur taille augmente avec le secteur : 1 ou 2 chasseurs au secteur 1.
 - **Tourelle de base :** sans artilleur, la tourelle tire quand même, lentement (toutes les 2,5 s).
 - **Drones de réparation :** hors combat, la coque remonte seule jusqu'à 80 %, sans coût. Au-delà, il faut la machinerie.
+- **Approche :** dans l'application de bureau, les pirates apparaissent à 450–800 px sur le bureau et approchent à 90 px/s sans tirer, suivis par une fenêtre ; ils ne combattent qu'une fois dans la vue du vaisseau. La tourelle ne tire que sur ce qui est en vue.
 - **Vaisseau amiral** (secteurs 4, 8, 12…) : il garde le secteur et mène la prochaine vague, escorté de quelques chasseurs.
   - 20 PV × secteur (jauge au-dessus de lui), tirs lourds toutes les 4 à 5,5 s ;
   - à mi-vie, il largue une équipe d'abordage ;
@@ -134,7 +135,7 @@ La **refonte** (onglet VSX) conserve les salles construites et leur niveau, et r
 
 ## Épaves
 
-Les épaves passent régulièrement (trois fois plus souvent dans un cimetière d'épaves). Un clic les fouille vite ; sinon, **les mineurs les fouillent d'eux-mêmes** tant qu'elles sont visibles, plus lentement. Butin : ferraille, rations, parfois carburant, pièces ou un survivant.
+Dans l'application de bureau, une épave apparaît loin sur le bureau et dérive vers le vaisseau (une fenêtre de suivi l'accompagne) ; une fois en vue, elle suit le défilement de l'espace. Les épaves passent régulièrement (trois fois plus souvent dans un cimetière d'épaves). Un clic les fouille vite ; sinon, **les mineurs les fouillent d'eux-mêmes** tant qu'elles sont visibles, plus lentement. Butin : ferraille, rations, parfois carburant, pièces ou un survivant.
 
 ## Progression hors ligne
 
