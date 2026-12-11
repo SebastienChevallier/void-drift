@@ -58,8 +58,9 @@
   .clear #ov{background:transparent;box-shadow:none}.clear #bar{background:#000b}
   body.desk.clear{background:transparent}.desk.clear #ov{box-shadow:none}
   /* fenêtre de suivi : la vue seule, sans barre */
-  .track #bar{display:none}.track #view{height:100vh}
-  .track #toast{opacity:1;bottom:auto;top:3px;color:#fc6}
+  /* calque du bureau : la vue seule, plein écran, transparente ; étiquettes des objets en approche */
+  .overlay #bar{display:none}.overlay #view{height:100vh;cursor:default}body.overlay,.overlay #ov{background:transparent!important;box-shadow:none!important}
+  .otag{position:absolute;color:#fc6;font-size:10px;text-shadow:0 0 3px #000,0 0 3px #000;pointer-events:none;white-space:nowrap;transform:translate(-50%,0)}
   #toast{position:absolute;left:5px;bottom:3px;color:#cfe;font-size:10px;text-shadow:0 0 3px #000,0 0 3px #000;transition:opacity .8s;pointer-events:none;opacity:0;max-width:430px}
 </style>
 </head>
@@ -89,9 +90,11 @@
 const IS_DESK = /Electron/.test(navigator.userAgent);
 const QS = new URLSearchParams(location.search);
 const ROLE = QS.has('plan') ? 'plan' : QS.has('view') ? 'view' : 'ship';
-const TRACK = ROLE === 'view' && QS.has('track');   // fenêtre de suivi ouverte par le jeu, qui suit un objet sur le bureau
+// calque du bureau (application de bureau) : une fenêtre transparente par écran, sous les fenêtres du jeu,
+// que les clics traversent ; elle montre ce qui se trouve hors des fenêtres du jeu
+const OVERLAY = ROLE === 'view' && QS.has('overlay');
 if (IS_DESK) document.body.classList.add(ROLE === 'plan' ? 'plan' : 'desk');
-if (TRACK) document.body.classList.add('track');
+if (OVERLAY) document.body.classList.add('overlay');
 let VW = 440, VH = 260; const TAU = Math.PI * 2;
 const DPR = Math.min(2, window.devicePixelRatio || 1);
 let W = VW * DPR, H = VH * DPR;
@@ -106,12 +109,12 @@ const FXOPT = {
   mode:   { label: 'Palette',   n: ['couleur', 'phosphore', 'ambre', 'mono'], v: [0, 1, 2, 3] },
   decor:  { label: 'Décor',     n: ['complet', 'discret', 'aucun'],            v: [1, 0.5, 0] },
   fond:   { label: 'Fond',      n: ['espace', 'transparent'],                  v: [0, 1] },
-  suivi:  { label: 'Suivi',     n: ['fenêtres', 'flèches'],                    v: [1, 0], desk: true },
+  suivi:  { label: 'Suivi',     n: ['calque', 'flèches'],                      v: [1, 0], desk: true },
   secousse: { label: 'Secousse', n: ['aucune', 'légère', 'forte'],             v: [0, 0.6, 1.2], desk: true },
 };
 // Fond transparent : le fond d'écran du joueur remplace l'espace. Dans l'application de bureau, les fenêtres
 // doivent être créées transparentes : le choix passe par le processus principal (?clear=1) et relance le jeu.
-const isClear = () => IS_DESK && window.vd ? QS.has('clear') : !!(S && S.fx && S.fx.fond === 1);
+const isClear = () => OVERLAY || (IS_DESK && window.vd ? QS.has('clear') : !!(S && S.fx && S.fx.fond === 1));
 
 // ---------- Équilibrage ----------
 // Principe : une partie laissée seule sur le bureau survit et accumule lentement des ressources ;
@@ -123,7 +126,7 @@ const BAL = {
   // vaisseau amiral : tous les bossEvery secteurs, PV = bossHp × secteur
   bossEvery: 4, bossHp: 20,
   // mode bureau : distance (px) à laquelle apparaissent pirates et épaves, vitesse d'approche des pirates (px/s)
-  farEnemy: [450, 800], farWreck: 420, approach: 90, wreckDrift: 28, maxTrack: 4,
+  farEnemy: [450, 800], farWreck: 420, approach: 90, wreckDrift: 28,
   firstWave: 150,          // s avant la première vague d'une nouvelle partie
   waveGap: [80, 120],       // s entre deux vagues (hors repaire pirate / nébuleuse)
   waveAfterDown: 150,      // répit après une coque détruite
@@ -285,10 +288,12 @@ precision highp float;
 ${GLSL_SAMPLE}
 uniform sampler2D uAtlas, uCellA, uCellB;
 uniform float uGlitch, uScan, uRaw;
+uniform vec4 uMask[8]; uniform int uMaskN;   // calque du bureau : rectangles des fenêtres du jeu (pixels de la vue)
 out vec4 o;
 const float NG = ${GLYPHS.length}.0;
 void main(){
   vec2 frag = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  for (int i = 0; i < 8; i++) { if (i >= uMaskN) break; vec4 r = uMask[i]; if (frag.x >= r.x && frag.x < r.z && frag.y >= r.y && frag.y < r.w) { o = vec4(0.0); return; } }
   if (uRaw > 0.5) { vec3 r = S(frag); o = vec4(r, uClear > 0.5 ? max(r.r, max(r.g, r.b)) : 1.0); return; }
   float row = floor(frag.y / uCell.y);
   float gr = uGlitch * step(0.86, h21(vec2(row, floor(uTime * 24.0))));
@@ -1306,6 +1311,12 @@ function edgeMark(p, col, sz) {
 function drawFx() {
   f2.setTransform(DPR * LAYER, 0, 0, DPR * LAYER, 0, 0); f2.clearRect(0, 0, VW, VH);
   f2.globalCompositeOperation = 'lighter'; f2.lineCap = 'round';
+  if (!OVERLAY) drawShipFx();
+  drawFreeFx();
+  f2.globalCompositeOperation = 'source-over';
+}
+// effets attachés au vaisseau (absents du calque du bureau)
+function drawShipFx() {
   drawSceneFx();
   const eng = workers('engine');
   for (const e of T().engines) {
@@ -1335,6 +1346,13 @@ function drawFx() {
     f2.strokeStyle = 'rgba(255,200,80,.35)'; f2.lineWidth = 5; f2.beginPath(); f2.moveTo(a[0], a[1]); f2.lineTo(b[0], b[1]); f2.stroke();
     f2.strokeStyle = '#fff2b0'; f2.lineWidth = 1.4; f2.stroke(); glowAt(b[0], b[1], 8, '255,200,90', 0.8);
   }
+  // repères au bord de la vue : ce qui approche hors champ
+  for (const e of enemies) edgeMark([e.x, e.y, e.z], ETYPE[e.type || 'chasseur'].glow, e.type === 'amiral' ? 9 : 6);
+  if (wreck) edgeMark([wreck.x, wreck.y, wreck.z], '80,255,120', 5);
+  if (Math.sin(t * 2.5) > 0.5) { const a = project(sw([T().len / 2 - 10, 0, 0])); glowAt(a[0], a[1], 4, '80,255,120', 1); }
+}
+// effets des objets libres : tirs, lueurs des pirates, épave, particules
+function drawFreeFx() {
   for (const b of bullets) {
     const a = project([b.x, b.y, b.z]), c = project([b.x - b.vx * 0.03, b.y - b.vy * 0.03, b.z - b.vz * 0.03]);
     f2.strokeStyle = b.f ? '#7ef' : b.heavy ? '#f4c' : '#f65'; f2.lineWidth = b.heavy ? 3.5 : 2; f2.beginPath(); f2.moveTo(a[0], a[1]); f2.lineTo(c[0], c[1]); f2.stroke();
@@ -1349,14 +1367,7 @@ function drawFx() {
     }
   }
   if (wreck && Math.sin(t * 5) > 0) { const a = project([wreck.x, wreck.y + 4, wreck.z]); glowAt(a[0], a[1], 6, '80,255,120', 0.8); }
-  // repères au bord de la vue : ce qui approche hors champ (pas dans les fenêtres de suivi)
-  if (!TRACK) {
-    for (const e of enemies) edgeMark([e.x, e.y, e.z], ETYPE[e.type || 'chasseur'].glow, e.type === 'amiral' ? 9 : 6);
-    if (wreck) edgeMark([wreck.x, wreck.y, wreck.z], '80,255,120', 5);
-  }
-  if (Math.sin(t * 2.5) > 0.5) { const a = project(sw([T().len / 2 - 10, 0, 0])); glowAt(a[0], a[1], 4, '80,255,120', 1); }
   for (const p of parts) { const a = project([p.x, p.y, p.z]); f2.fillStyle = `rgba(${p.c},${p.l})`; f2.fillRect(a[0] - 1, a[1] - 1, 2.2, 2.2); }
-  f2.globalCompositeOperation = 'source-over';
 }
 function draw3D() {
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, W, H);
@@ -1365,6 +1376,10 @@ function draw3D() {
   buildVP(); gl.uniformMatrix4fv(u3.VP, false, VP); gl.uniform3fv(u3.L, LIGHT); gl.uniform3fv(u3.View, VIEWD);
   for (const a of asteroids) draw(a.mesh, a.x, a.y, a.z, a.rot, a.flash > 0 ? [3, 3, 3] : [1, 1, 1]);
   if (wreck) draw(M.wreck, wreck.x, wreck.y, wreck.z, t * 0.2);
+  if (OVERLAY) {   // le calque ne montre pas le vaisseau : seulement ce qui se déplace sur le bureau
+    for (const e of enemies) draw(e.type === 'amiral' ? M.boss : M.enemy, e.x, e.y, e.z, e.ry, e.flash > 0 ? [3, 3, 3] : ETYPE[e.type || 'chasseur'].tint);
+    gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return;
+  }
   const tr = T(), R = tr.room, alarm = enemies.length || boarders.length ? 0.5 + 0.5 * Math.sin(t * 6) : 0;
   const drawBody = (o, col, em) => {
     const bob = o.moving ? Math.abs(Math.sin(t * 12 + o.x)) * 0.8 : 0;
@@ -1448,6 +1463,9 @@ function renderAscii() {
   gl.uniform2f(UA('uRes'), W, H); gl.uniform2f(UA('uCell'), cw, ch); gl.uniform3fv(UA('uBH'), bh); gl.uniform2f(UA('uCam'), camX, camY); gl.uniform1f(UA('uDpr'), DPR);
   gl.uniform1f(UA('uTime'), t); gl.uniform1f(UA('uGlitch'), gli);
   gl.uniform1f(UA('uScan'), FXOPT.scan.v[f.scan]); gl.uniform1f(UA('uRaw'), RAW ? 1 : 0); gl.uniform1f(UA('uClear'), CLR);
+  const mk = new Float32Array(32), mn = OVERLAY ? masks.length : 0;
+  for (let i = 0; i < mn; i++) { const r = masks[i]; mk.set([(r.x - camX) * DPR, (r.y - camY) * DPR, (r.x + r.width - camX) * DPR, (r.y + r.height - camY) * DPR], i * 4); }
+  gl.uniform4fv(UA('uMask[0]'), mk); gl.uniform1i(UA('uMaskN'), mn);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.bindVertexArray(null);
 }
@@ -2429,8 +2447,6 @@ if (ROLE === 'ship') setInterval(() => {
   simTick(); if (chan) sendSnapshot();
 }, 100);
 
-// Fenêtres de suivi (application de bureau) : les objets hors de la fenêtre du vaisseau sont regroupés
-// et le processus principal place une petite fenêtre sur chaque groupe, qui le suit sur le bureau.
 // Secousse (application de bureau) : la fenêtre du vaisseau tremble réellement sur le bureau.
 // Le processus principal la déplace puis la remet en place ; pendant ce temps, ces déplacements
 // ne doivent pas être pris pour un déplacement de la fenêtre par le joueur (cap du vaisseau).
@@ -2441,37 +2457,58 @@ function shakeWin(a, d) {
   shakeUntil = Math.max(shakeUntil, performance.now() + (d + 0.2) * 1000);
   window.vd.send('shake', { a: a * k, d });
 }
-let trackT = 0, trackLast = '';
-function sendTrackers(dt) {
-  if (ROLE !== 'ship' || !window.vd) return;
-  if ((trackT -= dt) > 0) return; trackT = 0.05;
-  const ents = [];
-  if (S.fx.suivi === 0) {
-    const add1 = (id, p, r) => { if (inView(p, -r)) return; const q = project(p); ents.push({ id, x: camX + q[0], y: camY + q[1], r }); };
-    for (const e of enemies) add1(e.id || 0, [e.x, e.y, e.z], e.type === 'amiral' ? 45 : 18);
-    if (wreck) add1(wreck.id || 0, [wreck.x, wreck.y, wreck.z], 22);
-  }
-  const groups = [];
-  for (const e of ents.sort((a, b) => a.id - b.id)) {
-    const g = groups.find(g => e.x > g.x0 - 150 && e.x < g.x1 + 150 && e.y > g.y0 - 120 && e.y < g.y1 + 120);
-    if (g) { g.x0 = Math.min(g.x0, e.x - e.r); g.x1 = Math.max(g.x1, e.x + e.r); g.y0 = Math.min(g.y0, e.y - e.r); g.y1 = Math.max(g.y1, e.y + e.r); }
-    else groups.push({ k: 't' + e.id, x0: e.x - e.r, x1: e.x + e.r, y0: e.y - e.r, y1: e.y + e.r });
-  }
-  const q40 = v => Math.ceil(v / 40) * 40;   // tailles arrondies : la vue ne réalloue pas ses textures à chaque pas
-  const out = groups.slice(0, BAL.maxTrack).map(g => {
-    const w = Math.min(420, q40(g.x1 - g.x0 + 110)), h = Math.min(300, q40(g.y1 - g.y0 + 90));
-    return { k: g.k, x: Math.round((g.x0 + g.x1 - w) / 2), y: Math.round((g.y0 + g.y1 - h) / 2), w, h };
-  });
-  const msg = JSON.stringify(out);
-  if (msg !== trackLast || out.length) { trackLast = msg; window.vd.send('track', out); }
+// ---------- Calque du bureau ----------
+// Rectangles des fenêtres du jeu (pixels du bureau), envoyés par le processus principal : le calque n'y dessine rien.
+let masks = [], ovIdle = 0, ovSkip = 0, ovHover = false;
+if (OVERLAY && window.vd && window.vd.on) { window.vd.on((ch, d) => { if (ch === 'rects' && Array.isArray(d)) masks = d.slice(0, 8); }); window.vd.send('rects'); }
+const inMask = (x, y, m = 0) => masks.some(r => x > r.x - m && x < r.x + r.width + m && y > r.y - m && y < r.y + r.height + m);
+// ce qui est visible sur le calque : à l'écran et hors des fenêtres du jeu
+function overlayItems() {
+  const out = [];
+  const chk = (p, r, o) => { const q = project(p); if (q[0] > -r && q[0] < VW + r && q[1] > -r && q[1] < VH + r && !inMask(camX + q[0], camY + q[1], -r)) out.push({ q, o }); };
+  for (const e of enemies) chk([e.x, e.y, e.z], e.type === 'amiral' ? 40 : 16, e);
+  if (wreck) chk([wreck.x, wreck.y, wreck.z], 20, wreck);
+  for (const a of asteroids) chk([a.x, a.y, a.z], a.r * zoom, a);
+  for (const b of bullets) chk([b.x, b.y, b.z], 4, b);
+  for (const p of parts) chk([p.x, p.y, p.z], 2, p);
+  return out;
 }
-// étiquette d'une fenêtre de suivi : ce qu'elle montre
-let tagT = 0;
-function trackTag(dt) {
-  if (!TRACK || (tagT -= dt) > 0) return; tagT = 0.3;
-  const seen = enemies.filter(e => inView([e.x, e.y, e.z], 10)), boss = seen.some(e => e.type === 'amiral');
-  const w = wreck && inView([wreck.x, wreck.y, wreck.z], 10);
-  toast.textContent = boss ? '☠ VAISSEAU AMIRAL' : seen.length ? `⚠ ${seen.length} pirate${seen.length > 1 ? 's' : ''} en approche` : w ? '◇ épave à la dérive' : '';
+// étiquettes au-dessus des pirates et épaves en approche
+const tagEls = [];
+function overlayTags(items) {
+  let n = 0;
+  for (const { q, o } of items) {
+    const lbl = o === wreck ? '◇ épave' : o.type === 'amiral' ? '☠ VAISSEAU AMIRAL' : ETYPE[o.type] && o.far ? '⚠ ' + ETYPE[o.type].n : '';
+    if (!lbl || n >= 24) continue;
+    const el = tagEls[n] || (tagEls[n] = view.appendChild(Object.assign(document.createElement('div'), { className: 'otag' })));
+    el.textContent = lbl; el.style.left = q[0] + 'px'; el.style.top = (q[1] - (o.type === 'amiral' ? 46 : 24)) + 'px'; el.style.display = ''; n++;
+  }
+  for (let k = n; k < tagEls.length; k++) tagEls[k].style.display = 'none';
+}
+// survol : le calque ne capte la souris que sur un objet cliquable, sinon les clics vont au bureau
+function overlayHover() {
+  const on = mouse.x >= 0 && (enemies.some(e => near2(e, 16)) || (wreck && near2(wreck, 18)) || asteroids.some(a => near2(a, a.r * zoom + 4)));
+  if (on !== ovHover) { ovHover = on; window.vd && window.vd.send('mouse', on); }
+}
+const near2 = (o, r) => { const q = project([o.x, o.y, o.z]); return Math.hypot(q[0] - mouse.x, q[1] - mouse.y) < r && !inMask(camX + q[0], camY + q[1]); };
+// le calque est dessiné à 30 images/s au plus, et plus du tout quand il n'a rien à montrer
+function overlayFrame(dt) {
+  overlayHover();
+  const items = overlayItems(); overlayTags(items);
+  if (!items.length) {
+    if (ovIdle === 0) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
+    ovIdle = 1; return false;
+  }
+  ovIdle = 0;
+  if ((ovSkip -= dt) > 0) return false; ovSkip = 1 / 30;
+  return true;
+}
+// le calque est-il voulu ? (FX › Suivi) : la fenêtre du vaisseau le dit au processus principal
+let ovWanted = null;
+function syncOverlay() {
+  if (ROLE !== 'ship' || !window.vd) return;
+  const want = S.fx.suivi === 0;
+  if (want !== ovWanted) { ovWanted = want; window.vd.send('overlay', want); }
 }
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now; lastFrameAt = Date.now();
@@ -2483,10 +2520,11 @@ function frame(now) {
   resizeView(); updateCam(); if (ROLE === 'ship') trackWindow(dt);
   if (ROLE === 'view') { if (snap) { applySnapshot(snap); snap = null; } }
   else simTick();
+  if (OVERLAY && !overlayFrame(dt)) { requestAnimationFrame(frame); return; }
   jx = shake > 0 ? (Math.random() - 0.5) * shake * 10 : 0; jy = shake > 0 ? (Math.random() - 0.5) * shake * 10 : 0;
-  drawBg(); drawFx(); draw3D(); renderAscii(); updateTip();
+  if (!OVERLAY) drawBg(); drawFx(); draw3D(); renderAscii(); updateTip();
   if (ROLE === 'ship' && chan) sendSnapshot();
-  sendTrackers(dt); trackTag(dt);
+  syncOverlay();
   requestAnimationFrame(frame);
 }
 if (ROLE === 'ship') ui();

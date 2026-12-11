@@ -47,7 +47,7 @@ Ouvre simplement `void-drift.html` dans Chrome ou Edge. Le jeu tourne alors dans
 ### Le bureau comme terrain de jeu
 
 - **Déplacer la fenêtre du vaisseau** le fait pivoter dans la direction du mouvement ; l'espace défile alors à l'opposé. Immobile quelques secondes, il revient à son cap de repos.
-- **Pirates et épaves arrivent de loin** sur le bureau : une petite fenêtre de suivi s'ouvre sur eux et les accompagne jusqu'au vaisseau, puis se referme. Des repères clignotent au bord de la fenêtre du vaisseau pour tout ce qui approche hors champ. Réglage FX › Suivi : fenêtres ou seulement les repères.
+- **Pirates et épaves arrivent de loin** et volent directement sur ton bureau jusqu'au vaisseau, avec une étiquette. Ils sont dessinés par un **calque** transparent (une fenêtre par écran, juste au-dessus du fond d'écran, sous les fenêtres du jeu) : les clics le traversent, sauf sur un pirate, une épave ou un astéroïde, qu'on peut viser directement sur le bureau. Des repères clignotent aussi au bord de la fenêtre du vaisseau. Réglage FX › Suivi : calque ou seulement les repères.
 - **Secousse** (FX › Secousse : aucune, légère, forte) : la fenêtre du vaisseau tremble sur le bureau quand il encaisse un tir (plus fort pour un tir lourd), lors d'un abordage, d'un saut, d'une refonte, de la destruction d'un amiral ou de la coque. Elle revient ensuite exactement à sa place ; l'attraper pendant une secousse l'arrête.
 - **Fond transparent** (FX › Fond) : l'espace disparaît et le vaisseau flotte directement sur ton fond d'écran. Le jeu se relance pour l'appliquer.
 
@@ -91,6 +91,7 @@ docs/
 - Win+D (« afficher le bureau ») masque aussi les fenêtres du jeu.
 - Cliquer sur une fenêtre la fait passer au premier plan une fraction de seconde, puis elle redescend au niveau du bureau.
 - En fond transparent, les zones vides de la fenêtre interceptent quand même les clics (on ne clique pas « à travers » sur le bureau).
-- Fond transparent et fenêtres de suivi n'ont été testés que sous Linux (rendu logiciel) : sous Windows, le redimensionnement d'une fenêtre transparente reste à vérifier.
+- Le calque est dessiné à 30 images/s au plus, en plein écran, et pas du tout quand rien ne se trouve hors des fenêtres du jeu.
+- Fond transparent et calque n'ont été testés que sous Linux (rendu logiciel) : sous Windows, le redimensionnement d'une fenêtre transparente reste à vérifier.
 - Le niveau bureau repose sur l'API Windows. Sur macOS et Linux, les fenêtres se comportent comme des fenêtres normales.
 - L'équilibrage est réglé en simulation accélérée (voir docs/GAMEPLAY.md), pas encore sur de vraies parties.

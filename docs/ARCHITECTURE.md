@@ -33,9 +33,13 @@ Seule la fenêtre `ship` modifie l'état et sauvegarde.
 
 ### Pont vers le processus principal
 
-`desktop/preload.js` expose `window.vd.send(canal, données)`. Seuls les messages de la fenêtre du vaisseau sont acceptés :
+`desktop/preload.js` expose `window.vd.send(canal, données)` et `window.vd.on(fonction)`. Le processus principal n'accepte que les messages de la fenêtre du vaisseau, et `mouse` / `rects` des calques :
 
-- **`track`** : liste de rectangles du bureau `{ k, x, y, w, h }`, envoyée toutes les 50 ms par `sendTrackers()`. Les objets hors de la fenêtre du vaisseau sont regroupés (à moins de 150 px les uns des autres), au plus `BAL.maxTrack` groupes, tailles arrondies à 40 px pour éviter de réallouer les textures à chaque pas. `main.js` place une **fenêtre de suivi** (`?view=1&track=1`, sans barre, non focalisable) sur chaque groupe ; les fenêtres inutiles sont masquées et réutilisées.
+- **`overlay`** (vaisseau → principal) : calque voulu ou non (FX › Suivi). `main.js` crée alors un **calque** par écran (`?view=1&overlay=1`) : fenêtre transparente aux dimensions de l'écran, non focalisable, `setIgnoreMouseEvents(true, { forward: true })`, replacée tout en bas par `toDesk` (juste au-dessus du fond d'écran, sous les fenêtres du jeu). C'est une caméra comme les autres : elle reçoit les instantanés, mais ne dessine que les objets libres (astéroïdes, épave, pirates, tirs, particules), jamais le vaisseau, avec une étiquette DOM au-dessus des pirates en approche et des épaves.
+- **`rects`** (principal → calque, toutes les 50 ms si ça change, toutes les secondes de toute façon, et à la demande au démarrage) : rectangles des fenêtres du jeu. La passe des glyphes y écrit une couleur nulle (`uMask`), pour ne rien dessiner en double sous une fenêtre transparente.
+- **`mouse`** (calque → principal) : la souris survole-t-elle un objet cliquable ? Le calque capte alors les clics (transmis au vaisseau comme ceux d'une caméra), sinon ils passent au bureau.
+- **`shake`** (vaisseau → principal) : secousse `{ a, d }` ; la fenêtre est déplacée autour de sa position toutes les 16 ms puis remise en place.
+- Le calque n'est dessiné que s'il a quelque chose à montrer hors des fenêtres du jeu (`overlayItems()`), à 30 images/s au plus.
 - **`clear`** : fond transparent activé ou non. `main.js` l'enregistre dans `prefs.json` et relance le jeu, car une fenêtre Electron ne peut pas devenir transparente après sa création. Les fenêtres transparentes reçoivent `?clear=1`.
 
 ### Fond transparent

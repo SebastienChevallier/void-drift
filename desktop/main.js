@@ -14,8 +14,9 @@ const LAYOUT = () => path.join(app.getPath('userData'), 'layout.json');
 const BAR = 19;
 let ship = null, plan = null, tray = null;
 const views = new Set();
-// fenêtres de suivi : réutilisées (masquées quand inutiles) plutôt que recréées à chaque pirate
-const trackers = new Map(), trackPool = [];
+// calques du bureau : une fenêtre transparente par écran, sous les fenêtres du jeu, traversée par les clics
+const overlays = new Map();   // id de l'écran -> fenêtre
+let overlayOn = true;
 let CLEAR = false;   // fond transparent : lu dans les préférences au démarrage
 
 // Dossier de données fixe (sauvegarde, disposition), identique en développement et une fois installé.
@@ -24,7 +25,8 @@ app.setPath('userData', path.join(app.getPath('appData'), 'void-drift'));
 // Une seule partie à la fois : un second lancement ramène simplement les fenêtres existantes.
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 app.on('second-instance', () => allWindows().forEach(w => { w.showInactive(); toDesk(w); }));
-const allWindows = () => [ship, plan, ...views, ...trackers.values()].filter(w => w && !w.isDestroyed());
+const allWindows = () => [ship, plan, ...views].filter(w => w && !w.isDestroyed());
+const liveOverlays = () => [...overlays.values()].filter(w => !w.isDestroyed());
 
 // La partie continue même quand une application recouvre entièrement la fenêtre.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
@@ -42,7 +44,7 @@ if (process.platform === 'win32') {
     const GW_HWNDPREV = 3, SWP = 0x0001 | 0x0002 | 0x0010; // NOSIZE | NOMOVE | NOACTIVATE
     const cls = h => { const b = Buffer.alloc(512); const n = GetClassNameW(h, b, 256); return b.toString('utf16le', 0, n * 2); };
     const hwndOf = w => Number(w.getNativeWindowHandle().readBigUInt64LE());
-    toDesk = w => {
+    const rawDesk = w => {
       if (!w || w.isDestroyed()) return;
       const me = hwndOf(w);
       // le fond d'écran est la fenêtre Progman, parfois surmontée de calques WorkerW
@@ -54,6 +56,9 @@ if (process.platform === 'win32') {
       // SetWindowPos place la fenêtre juste SOUS « after » : donc juste au-dessus du fond d'écran
       SetWindowPos(me, above, 0, 0, 0, 0, SWP);
     };
+    // chaque fenêtre passe juste au-dessus du fond d'écran ; les calques sont replacés en dernier,
+    // donc tout en bas : les fenêtres du jeu restent au-dessus d'eux
+    toDesk = w => { rawDesk(w); if (!overlays.size || [...overlays.values()].includes(w)) return; liveOverlays().forEach(rawDesk); };
   } catch (e) { console.error('Niveau bureau indisponible :', e.message); }
 }
 
@@ -127,32 +132,44 @@ function makeWindow(kind, bounds) {
   }
   return w;
 }
-// ---------- Fenêtres de suivi ----------
-function makeTracker() {
-  const clear = CLEAR;
+// ---------- Calques du bureau ----------
+function makeOverlay(d) {
   const w = new BrowserWindow({
-    x: 0, y: 0, width: 200, height: 140, frame: false, resizable: false, skipTaskbar: true, focusable: false,
+    ...d.bounds, frame: false, resizable: false, movable: false, skipTaskbar: true, focusable: false,
     maximizable: false, minimizable: false, fullscreenable: false, show: false, hasShadow: false,
-    transparent: clear, backgroundColor: clear ? '#00000000' : '#000000', title: 'VOID//DRIFT · suivi',
+    transparent: true, backgroundColor: '#00000000', title: 'VOID//DRIFT · calque',
     webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') },
   });
-  w.loadFile(GAME, { query: clear ? { view: '1', track: '1', clear: '1' } : { view: '1', track: '1' } });
+  w.setIgnoreMouseEvents(true, { forward: true });   // les clics vont au bureau, sauf sur un objet du jeu
+  w.loadFile(GAME, { query: { view: '1', overlay: '1' } });
+  w.once('ready-to-show', () => { w.showInactive(); toDesk(w); sendRects(true); });
   w.webContents.on('render-process-gone', () => { if (!w.isDestroyed()) setTimeout(() => w.reload(), 1000); });
+  w.on('closed', () => { for (const [k, o] of overlays) if (o === w) overlays.delete(k); });
   return w;
 }
-function updateTrackers(list) {
-  if (!Array.isArray(list)) return;
-  const keep = new Set();
-  for (const t of list.slice(0, 6)) {
-    if (!t || typeof t.k !== 'string' || ![t.x, t.y, t.w, t.h].every(Number.isFinite)) continue;
-    keep.add(t.k);
-    let w = trackers.get(t.k), fresh = false;
-    if (!w || w.isDestroyed()) { w = trackPool.pop() || makeTracker(); trackers.set(t.k, w); fresh = true; }
-    w.setBounds({ x: Math.round(t.x), y: Math.round(t.y), width: Math.max(120, Math.round(t.w)), height: Math.max(90, Math.round(t.h)) });
-    if (fresh) { w.showInactive(); toDesk(w); }
+// un calque par écran, recréés quand les écrans changent
+function syncOverlays() {
+  const ds = overlayOn ? screen.getAllDisplays() : [];
+  const ids = new Set(ds.map(d => String(d.id)));
+  for (const [k, w] of overlays) {
+    const d = ds.find(x => String(x.id) === k);
+    if (!d || w.isDestroyed()) { overlays.delete(k); if (!w.isDestroyed()) w.destroy(); }
+    else w.setBounds(d.bounds);
   }
-  for (const [k, w] of trackers) if (!keep.has(k)) { trackers.delete(k); if (!w.isDestroyed()) { w.hide(); trackPool.push(w); } }
+  for (const d of ds) if (!overlays.has(String(d.id))) overlays.set(String(d.id), makeOverlay(d));
 }
+// rectangles des fenêtres du jeu : le calque n'y dessine rien (évite les doublons en fond transparent)
+let rectsLast = '', rectsTick = 0;
+function sendRects(force) {
+  if (++rectsTick % 20 === 0) force = true;   // renvoi périodique : un calque rechargé les reçoit aussi
+  if (!overlays.size) return;
+  const r = allWindows().filter(w => w.isVisible()).map(w => w.getBounds());
+  const msg = JSON.stringify(r);
+  if (!force && msg === rectsLast) return;
+  rectsLast = msg;
+  liveOverlays().forEach(w => w.webContents.send('vd', 'rects', r));
+}
+
 // ---------- Secousse de la fenêtre du vaisseau ----------
 // La fenêtre tremble autour de sa position, avec une amplitude qui décroît, puis y revient exactement.
 // Une secousse plus faible que celle en cours est ignorée ; une plus forte la remplace (même position de base).
@@ -189,8 +206,15 @@ function shakeShip(a, d) {
 }
 
 ipcMain.on('vd', (e, ch, data) => {
-  if (!ship || ship.isDestroyed() || e.sender !== ship.webContents) return;   // seule la fenêtre du vaisseau commande
-  if (ch === 'track') updateTrackers(data);
+  // survol d'un objet du calque : il capte alors la souris pour qu'on puisse cliquer dessus
+  const ov = liveOverlays().find(w => w.webContents === e.sender);
+  if (ov) {
+    if (ch === 'mouse') ov.setIgnoreMouseEvents(!data, { forward: true });
+    if (ch === 'rects') sendRects(true);   // le calque vient de démarrer
+    return;
+  }
+  if (!ship || ship.isDestroyed() || e.sender !== ship.webContents) return;   // seule la fenêtre du vaisseau commande le reste
+  if (ch === 'overlay') { overlayOn = !!data; syncOverlays(); }
   if (ch === 'shake' && data) shakeShip(data.a, data.d);
   if (ch === 'clear') {
     savePrefs({ ...loadPrefs(), clear: !!data });
@@ -270,8 +294,10 @@ app.whenReady().then(() => {
   tray.on('click', () => allWindows().forEach(w => { w.showInactive(); toDesk(w); }));
 
   // longue durée : écrans branchés/débranchés, sortie de veille, redémarrage de l'Explorateur
-  screen.on('display-removed', rescueWindows);
-  screen.on('display-metrics-changed', rescueWindows);
+  screen.on('display-removed', () => { rescueWindows(); syncOverlays(); });
+  screen.on('display-added', syncOverlays);
+  screen.on('display-metrics-changed', () => { rescueWindows(); syncOverlays(); });
+  setInterval(() => sendRects(false), 50);
   powerMonitor.on('resume', () => setTimeout(() => { rescueWindows(); allWindows().forEach(toDesk); }, 2000));
   setInterval(() => allWindows().forEach(toDesk), 5000);
 
@@ -280,7 +306,7 @@ app.whenReady().then(() => {
     if (process.env.VD_EVAL) console.log('EVAL', await ship.webContents.executeJavaScript(process.env.VD_EVAL));
     await new Promise(r => setTimeout(r, +(process.env.VD_WAIT || 0)));
     if (process.env.VD_EVAL2) console.log('EVAL2', await ship.webContents.executeJavaScript(process.env.VD_EVAL2));
-    const all = [ship, ...(plan ? [plan] : []), ...views, ...[...trackers.values()].filter(w => w.isVisible())];
+    const all = [ship, ...(plan ? [plan] : []), ...views, ...liveOverlays()];
     for (const [i, w] of all.entries()) {
       const img = await w.webContents.capturePage();
       fs.writeFileSync(path.join(process.env.VD_SHOT, `win${i}.png`), img.toPNG());
