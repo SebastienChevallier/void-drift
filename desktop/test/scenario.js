@@ -46,7 +46,12 @@ module.exports = async ctx => {
     await wait(1800); await shot('pirates-plus-pres');
 
     // clic sur un pirate directement sur le bureau, à travers le calque
-    const where = async () => JSON.parse(await js(`(() => { const e = enemies.find(e => e.far) || enemies[0]; if (!e) return 'null'; const q = project([e.x, e.y, e.z]); return JSON.stringify([camX + q[0], camY + q[1]]); })()`));
+    // un pirate hors des fenêtres du jeu : un clic sur une fenêtre ne passe pas par le calque
+    const rects = () => [ctx.ship(), ctx.plan(), ...ctx.views].filter(w => w && !w.isDestroyed() && w.isVisible()).map(w => w.getBounds());
+    const where = async () => JSON.parse(await js(`(() => { const R = ${JSON.stringify(rects())}, m = 25;
+      const pts = enemies.map(e => { const q = project([e.x, e.y, e.z]); return [camX + q[0], camY + q[1]]; });
+      const ok = p => !R.some(r => p[0] > r.x - m && p[0] < r.x + r.width + m && p[1] > r.y - m && p[1] < r.y + r.height + m);
+      return JSON.stringify(pts.find(ok) || pts[0] || null); })()`));
     const ov = [...ctx.overlays.values()][0];
     let tgt = await where();
     if (tgt && ov) {
