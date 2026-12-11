@@ -12,7 +12,16 @@ module.exports = async ctx => {
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const log = (...a) => { const l = a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' '); console.log('TEST', l); fs.appendFileSync(path.join(out, `log-${scene}.txt`), l + '\n'); };
   let n = 0;
+  // boîte « System Properties » du runner Windows, posée au milieu de l'écran : masquée avant chaque capture
+  let hidePopups = () => {};
+  if (process.platform === 'win32') try {
+    const u = require('koffi').load('user32.dll');
+    const FindWindowW = u.func('intptr __stdcall FindWindowW(str16 cls, str16 name)');
+    const ShowWindow = u.func('bool __stdcall ShowWindow(intptr h, int cmd)');
+    hidePopups = () => { for (let i = 0; i < 4; i++) { const h = FindWindowW(null, 'System Properties'); if (!h) break; ShowWindow(h, 0); } };
+  } catch (e) { console.log('TEST masquage des boîtes impossible', e.message); }
   const shot = async name => {
+    hidePopups(); await new Promise(r => setTimeout(r, 120));
     const d = screen.getPrimaryDisplay();
     const src = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(d.size.width * d.scaleFactor), height: Math.round(d.size.height * d.scaleFactor) } });
     const f = `${scene}-${String(++n).padStart(2, '0')}-${name}.png`;
