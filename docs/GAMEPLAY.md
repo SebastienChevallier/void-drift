@@ -10,7 +10,7 @@
 | ♣ | Rations | hydroponie, épaves, comptoir | nourriture de l'équipage (0,02 par membre et par seconde) |
 | ⚒ | Pièces | atelier (ferraille → pièces), pirates, épaves | niveaux de salle, refontes avancées |
 
-Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence avec perte de la moitié de la cargaison), de l'**oxygène** (O₂, affiché sous 60 %) et, avec une salle de boucliers, des **charges de bouclier** ◎.
+Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence : un quart de la cargaison perdu et repli d'un secteur, en espace calme), de l'**oxygène** (O₂, affiché sous 60 %) et, avec une salle de boucliers, des **charges de bouclier** ◎.
 
 ## Salles
 
@@ -45,6 +45,7 @@ Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence avec perte de 
   - Apprenti : apprend 60 % plus vite ;
   - Jovial : remonte le moral de tous.
 - **Fatigue :** elle monte au travail. À 95, le membre part se reposer de lui-même et reprend sous 25.
+- **Faim :** sans rations, le moral chute et les PV baissent, mais jamais sous 35 % du maximum.
 - **Moral :** il tend vers une cible qui dépend des rations, de la fatigue, des quartiers, des victoires (+) et des morts (−).
   - Moral bas : efficacité réduite.
   - Sous 10 : grève.
@@ -54,18 +55,24 @@ Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence avec perte de 
   2. Épuisé ou blessé : repos (à l'infirmerie si blessé).
   3. Salle de travail en feu, percée ou sous 50 % : le membre la répare.
   4. Sinon il travaille. Les sans-poste vont réparer la salle la plus urgente.
-- **Vaisseau sans équipage :** un naufragé est recueilli au bout de quelques secondes.
+- **Urgence :** un incendie ou une brèche sans personne de disponible attire le premier membre en poste, qui quitte sa salle pour intervenir.
+- **Repos en sécurité :** un membre ne se repose jamais dans une salle en feu ou percée ; il choisit la moins dangereuse.
+- **Postes vacants** (option de l'onglet EQP, activée par défaut) : un poste vide est pourvu par un membre sans poste, sinon par le membre du poste le moins prioritaire. Ordre de priorité : minage, armurerie, machinerie, hydroponie, infirmerie, boucliers, raffinerie, atelier, pont.
+- **Vaisseau sans équipage :** un naufragé est recueilli au bout de quelques secondes, et prend le poste de minage s'il existe.
 
 ## Combat
 
-- **Vagues pirates** régulières (minuterie ⚠ dans la barre). Leur taille augmente avec le secteur.
+- **Vagues pirates** toutes les 80 à 120 s (minuterie ⚠ dans la barre), la première après 150 s. Leur taille augmente avec le secteur : 1 ou 2 chasseurs au secteur 1.
+- **Tourelle de base :** sans artilleur, la tourelle tire quand même, lentement (toutes les 2,5 s).
+- **Drones de réparation :** hors combat, la coque remonte seule jusqu'à 80 %, sans coût. Au-delà, il faut la machinerie.
 - **Types d'ennemis :**
   - **Chasseur :** fragile, tire souvent.
   - **Canonnière** (à partir du secteur 2) : résistante, tirs lourds qui provoquent incendies et brèches.
   - **Abordeur** (à partir du secteur 3) : ne tire pas, s'arrime et dépose 2 ou 3 pirates dans une salle.
 - **Un tir qui touche** consomme d'abord une charge de bouclier, sinon peut être esquivé par le pilote. Sinon il abîme la coque **et une salle précise** : risque d'**incendie**, de **brèche** et de blessés.
-- **Incendie :** il grandit, abîme la salle, la coque et les occupants, et peut se propager à la salle voisine.
-- **Brèche :** elle vide l'oxygène et blesse les occupants, mais le vide éteint le feu.
+- **Incendie :** il grandit, abîme la salle, la coque et les occupants, et peut se propager à la salle voisine. Il s'éteint seul quand la salle est détruite (plus rien à brûler).
+- **Brèche :** elle vide l'oxygène et blesse les occupants, mais le vide éteint le feu. Elle se colmate seule en 2 minutes environ ; l'équipage va beaucoup plus vite.
+- **Oxygène :** le support vital de base suffit pour environ 4 membres ; au-delà, ou avec des brèches, il faut la machinerie. Sans oxygène, l'équipage perd 1,5 PV par seconde.
 - **Pirates à bord :** ils sabotent leur salle et attaquent les présents. On peut aussi cliquer dessus pour tirer.
 
 ## Exploration
@@ -93,6 +100,23 @@ Cinq formes, chacune avec plus de salles :
 
 La **refonte** (onglet VSX) conserve les salles construites et leur niveau, et replace l'équipage.
 
+## Épaves
+
+Les épaves passent régulièrement (trois fois plus souvent dans un cimetière d'épaves). Un clic les fouille vite ; sinon, **les mineurs les fouillent d'eux-mêmes** tant qu'elles sont visibles, plus lentement. Butin : ferraille, rations, parfois carburant, pièces ou un survivant.
+
 ## Progression hors ligne
 
-Au retour, jusqu'à 4 h d'absence sont prises en compte. Production estimée à 60 % du rythme normal : minage, rations, raffinerie, atelier et expérience. L'équipage revient reposé. Il n'y a pas de combats hors ligne.
+Au retour, jusqu'à 4 h d'absence sont prises en compte. Production estimée à 60 % du rythme normal : minage, rations, raffinerie, atelier et expérience, plus environ une épave fouillée par minute si quelqu'un est au minage, et la réparation de la coque par les drones. L'équipage revient reposé. Il n'y a pas de combats hors ligne.
+
+## Équilibrage
+
+Les réglages principaux sont regroupés dans la table `BAL`, en tête du script de `void-drift.html`.
+
+Objectif : **une partie laissée seule sur le bureau survit et accumule des ressources**, sans progresser de secteur ni de vaisseau ; les décisions du joueur et ses clics font avancer. Mesures en simulation accélérée sur 6 h de jeu :
+
+| Profil | Coques détruites | Morts | Minerai | Ferraille | Évolution |
+|---|---|---|---|---|---|
+| Aucune action | 0 | 3 | ≈ 22 000 | ≈ 3 000 | reste au Moucheron, secteur 1 |
+| Une décision toutes les 10 min | 4 | 65 * | ≈ 12 000 | ≈ 30 | Corsaire Noir, secteurs 1 à 2 |
+
+\* le robot de test recrute sans construire d'hydroponie : l'équipage est affamé en permanence.

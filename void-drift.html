@@ -98,6 +98,28 @@ const FXOPT = {
   mode:   { label: 'Palette',   n: ['couleur', 'phosphore', 'ambre', 'mono'], v: [0, 1, 2, 3] },
 };
 
+// ---------- Équilibrage ----------
+// Principe : une partie laissée seule sur le bureau survit et accumule lentement des ressources ;
+// les décisions (construire, sauter, refondre) et les clics accélèrent la progression.
+const BAL = {
+  firstWave: 150,          // s avant la première vague d'une nouvelle partie
+  waveGap: [80, 120],       // s entre deux vagues (hors repaire pirate / nébuleuse)
+  waveAfterDown: 150,      // répit après une coque détruite
+  downLoss: 0.25,          // part de la cargaison perdue quand la coque est détruite
+  downHurt: 15,            // PV perdus par chaque membre à ce moment
+  baseTurretCd: 2.5,       // s entre deux tirs de la tourelle quand personne n'est à l'armurerie
+  baseTurretDmg: 1,        // × niveau des canons
+  droneRepair: 0.5,        // coque réparée par seconde hors combat, gratuitement, jusqu'à 80 % du max
+  droneCap: 0.8,
+  crewO2: 0.22,            // O₂ consommé par seconde et par membre (support vital de base : 1/s, soit ~4 membres)
+  noO2Hurt: 1.5,           // PV perdus par seconde sans oxygène
+  breachO2: 1.5,           // O₂ perdu par seconde et par brèche
+  breachSeal: 0.008,       // colmatage automatique d'une brèche par seconde (≈ 2 min sans intervention)
+  burnOut: 0.08,           // un incendie sans plus rien à brûler (salle à 0 %) s'éteint de lui-même
+  starveFloor: 0.35,       // la faim affaiblit (moral, PV) mais ne descend pas sous 35 % des PV
+  autoSalvage: 0.45,       // points de fouille par seconde et par unité de puissance de minage
+};
+
 // ---------- Canvas 2D : fond et effets ----------
 const bg = document.createElement('canvas'); bg.width = W; bg.height = H; const b2 = bg.getContext('2d');
 const fx = document.createElement('canvas'); fx.width = W; fx.height = H; const f2 = fx.getContext('2d');
@@ -703,10 +725,10 @@ function genChoices() {
 // équipage de départ : deux membres aux noms distincts
 function twoCrew() { const a = newCrew(1), b = newCrew(0); while (b.name === a.name) b.name = NAMES[Math.random() * NAMES.length | 0]; return [a, b]; }
 const DEF = () => ({
-  ore: 20, scrap: 10, fuel: 8, food: 60, parts: 0, o2: 100, hull: 100, sector: 1, waveT: 60, tier: 0, cell: 1,
+  ore: 20, scrap: 10, fuel: 8, food: 60, parts: 0, o2: 100, hull: 100, sector: 1, waveT: BAL.firstWave, tier: 0, cell: 1,
   rooms: ['mining', 'bridge'], rl: [1, 1], rh: [100, 100], fire: [0, 0], breach: [0, 0],
   lv: { laser: 1, guns: 1, hull: 1 }, crew: twoCrew(),
-  shield: 0, evT: 150, node: 'calme', next: null, event: null, evName: '', journal: [], cheer: 0, grief: 0, lastSave: Date.now(),
+  shield: 0, autoPost: true, evT: 150, node: 'calme', next: null, event: null, evName: '', journal: [], cheer: 0, grief: 0, lastSave: Date.now(),
 });
 // chargement tolérant : sauvegarde principale, puis copie de secours, puis ancienne version, sinon nouvelle partie
 function loadSave() {
@@ -802,10 +824,14 @@ function layout() {
 const depthOf = p => -c2 * s1 * p[0] + s2 * p[1] + c2 * c1 * p[2];   // plus grand = plus proche de la caméra
 const slotW = i => { const s = T().slots[i]; return [ship[0] + s.x, ship[1] + s.y, ship[2] + s.z]; };
 function restSlot(cr) {
-  const med = S.rooms.indexOf('med');
-  if (cr.hp < hpMax(cr) * 0.5 && med >= 0 && roomOK(med)) return med;
-  const q = S.rooms.indexOf('quarters');
-  return q >= 0 ? q : T().bridge;
+  const med = S.rooms.indexOf('med'), q = S.rooms.indexOf('quarters');
+  const pref = cr.hp < hpMax(cr) * 0.5 && med >= 0 && roomOK(med) ? med : q >= 0 ? q : T().bridge;
+  // jamais de repos dans une salle en feu ou percée : on prend la moins dangereuse
+  const danger = i => (S.fire[i] || 0) * 3 + (S.breach[i] > 0 ? 1 : 0);
+  if (!danger(pref)) return pref;
+  let best = pref;
+  T().slots.forEach((_, i) => { if (danger(i) < danger(best)) best = i; });
+  return best;
 }
 function placeCrew(cr) {
   const dest = working(cr) ? cr.room : restSlot(cr), s = T().slots[dest], R = T().room;
@@ -942,6 +968,26 @@ function renderAscii() {
   gl.bindVertexArray(vaoQ); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindVertexArray(null);
 }
 
+// ---------- Affectation automatique des postes vacants ----------
+// Un poste vide est pourvu par un membre sans poste, sinon par le membre du poste le moins prioritaire.
+// Stable : un membre ne quitte jamais un poste pour un poste moins prioritaire.
+const POST_PRIO = ['mining', 'guns', 'engine', 'galley', 'med', 'shield', 'refinery', 'workshop', 'bridge'];
+let postT = 5;
+function autoPosts(dt) {
+  if (!S.autoPost) return;
+  postT -= dt; if (postT > 0) return; postT = 5;
+  const rank = i => { const k = POST_PRIO.indexOf(S.rooms[i]); return k < 0 ? 99 : k; };
+  const vacant = S.rooms.map((ty, i) => i).filter(i => S.rooms[i] && S.rooms[i] !== 'quarters' && occ(i) === 0).sort((a, b) => rank(a) - rank(b));
+  for (const i of vacant) {
+    const cur = cr => working(cr) ? rank(cr.room) : 999;   // sans poste = le moins prioritaire
+    const cr = S.crew.filter(c => cur(c) > rank(i)).sort((a, b) => cur(b) - cur(a))[0];
+    if (!cr) continue;
+    const from = working(cr) ? ROOMDEF[S.rooms[cr.room]].role : 'sans poste';
+    cr.room = i; log(`${cr.name} (${from}) prend le poste vacant : ${ROOMDEF[S.rooms[i]].role}.`);
+    return;   // un changement à la fois
+  }
+}
+
 // ---------- Combat ----------
 const ETYPE = {
   chasseur:   { n: 'Chasseur',   hp: 3, cool: [2, 4.5], tint: [1, 1, 1],         glow: '255,140,40' },
@@ -960,7 +1006,7 @@ function spawnAsteroid() {
   asteroids.push({ id: ++astId, v, x: p[0], y: p[1], z: p[2], r, vx: leftDir[0] * sp, vz: leftDir[2] * sp, rot: 0, vr: (Math.random() - 0.5) * 0.8, hp, max: hp, flash: 0, mesh: asteroidMesh(r, v) });
 }
 function spawnWave() {
-  const n = Math.round(1 + S.sector * 0.6 * (S.node === 'pirate' ? 1.5 : 1) + Math.random() * 1.5);
+  const n = Math.max(1, Math.round((0.4 + S.sector * 0.55) * (S.node === 'pirate' ? 1.5 : 1) + Math.random() * 1.2));
   for (let k = 0; k < n; k++) {
     const r = Math.random();
     const type = S.sector >= 3 && r < 0.22 ? 'abordeur' : S.sector >= 2 && r < 0.5 ? 'canonniere' : 'chasseur';
@@ -974,11 +1020,14 @@ function fire(from, to, dmg, friendly, speedPx, extra = {}) {
   bullets.push({ x: from[0], y: from[1], z: from[2], vx: d[0] / l * sp, vy: d[1] / l * sp, vz: d[2] / l * sp, f: friendly, dmg, to, life: l / sp + 0.05, ...extra });
 }
 function shipDown() {
-  log('COQUE DÉTRUITE. Retraite d\'urgence : la moitié de la cargaison est perdue.');
-  for (const k of ['ore', 'scrap', 'fuel', 'food', 'parts']) S[k] = Math.floor(S[k] / 2);
-  S.hull = hullMax() / 2; enemies = []; bullets = []; boarders = []; S.waveT = 60; glitch = 1; shake = 1;
+  log(`COQUE DÉTRUITE. Retraite d'urgence : ${Math.round(BAL.downLoss * 100)} % de la cargaison est perdue.`);
+  for (const k of ['ore', 'scrap', 'fuel', 'food', 'parts']) S[k] = Math.floor(S[k] * (1 - BAL.downLoss));
+  S.hull = hullMax() / 2; enemies = []; bullets = []; boarders = []; S.waveT = BAL.waveAfterDown; glitch = 1; shake = 1;
   S.fire = S.fire.map(() => 0); S.breach = S.breach.map(() => 0);
-  S.crew.forEach(cr => cr.hp -= 30); S.grief = Math.min(40, S.grief + 15);
+  S.crew.forEach(cr => cr.hp = Math.max(1, cr.hp - BAL.downHurt)); S.grief = Math.min(40, S.grief + 15);
+  // la retraite ramène un secteur en arrière, dans un espace calme : une partie sans joueur
+  // se stabilise d'elle-même au secteur qu'elle peut tenir
+  if (S.sector > 1) { S.sector--; S.node = 'calme'; S.next = genChoices(); asteroids.forEach(x => freeMesh(x.mesh)); asteroids = []; target = null; log(`Repli au secteur ${S.sector}, en espace calme.`); }
 }
 function hitShip(b) {
   const p = [b.x, b.y, b.z];
@@ -1070,14 +1119,18 @@ function offline(sec, why = 'Pendant ton absence') {
   const P = type => S.crew.filter(cr => working(cr) && S.rooms[cr.room] === type).reduce((s, cr) => s + eff(cr, type) * lvMul(cr.room) * roomOK(cr.room), 0) * 0.6;
   const g = { ore: P('mining') * 2.2 * S.lv.laser * 0.5 * sec };
   const eat = S.crew.reduce((s, cr) => s + (cr.trait === 'frugal' ? 0.5 : 1), 0) * 0.02;
-  g.food = (P('galley') * 0.12 - eat) * sec;
+  // épaves fouillées par les mineurs : environ une par minute, rendement moyen d'une fouille
+  const wrecks = P('mining') > 0 ? sec / 60 : 0;
+  g.scrap = wrecks * (10 * S.sector + 5); S.scrap += g.scrap;
+  g.food = (P('galley') * 0.12 - eat) * sec + wrecks * 10;
+  S.hull = Math.max(S.hull, Math.min(hullMax() * BAL.droneCap, S.hull + BAL.droneRepair * sec));
   S.ore += g.ore;
   const ro = Math.min(S.ore, P('refinery') * 0.5 * sec); S.ore -= ro; g.fuel = ro * 0.2;
   const ws = Math.min(S.scrap, P('workshop') * 0.4 * sec); S.scrap -= ws; g.parts = ws * 0.12;
   S.food = Math.max(0, S.food + g.food); S.fuel += g.fuel; S.parts += g.parts;
   S.crew.forEach(cr => { if (working(cr)) cr.xp[S.rooms[cr.room]] = (cr.xp[S.rooms[cr.room]] || 0) + sec * 0.3; cr.fat = 0; });
   const f = (v, k) => v >= 1 ? `+${Math.floor(v)}${RESI[k]}` : v <= -1 ? `${Math.ceil(v)}${RESI[k]}` : '';
-  log(`${why} (${fmtDur(sec)}) : ${[f(g.ore, 'ore'), f(g.fuel, 'fuel'), f(g.food, 'food'), f(g.parts, 'parts')].filter(Boolean).join(' ') || 'rien de neuf'}.`);
+  log(`${why} (${fmtDur(sec)}) : ${[f(g.ore, 'ore'), f(g.scrap, 'scrap'), f(g.fuel, 'fuel'), f(g.food, 'food'), f(g.parts, 'parts')].filter(Boolean).join(' ') || 'rien de neuf'}.`);
 }
 if (S.lastSave) offline((Date.now() - S.lastSave) / 1000);
 
@@ -1093,6 +1146,10 @@ function update(dt) {
 
   // ----- équipage : décision, déplacement, travail, besoins -----
   const wr = worstRoom(), hasQ = nRooms('quarters') > 0, jov = S.crew.filter(cr => cr.trait === 'jovial').length;
+  // urgence (feu ou brèche) : si aucun membre libre ni l'occupant de la salle ne peut s'en charger,
+  // le premier membre en poste disponible quitte sa salle pour intervenir
+  const emerg = wr >= 0 && (S.fire[wr] > 0 || S.breach[wr] > 0) ? wr : -1;
+  let resp = emerg < 0 ? 1 : S.crew.filter(c => !c.resting && c.mor >= 10 && (!working(c) || c.room === emerg)).length;
   for (const cr of S.crew) {
     const tm = cr.trait;
     if (cr.resting) { if (cr.fat < 25 && cr.hp > hpMax(cr) * 0.45) cr.resting = false; }
@@ -1101,6 +1158,7 @@ function update(dt) {
     const bo = boarders[0];
     if (bo && !cr.resting && cr.hp > 30 && (!working(cr) || S.rooms[cr.room] === 'guns' || cr.room === bo.slot)) { task = 'fight'; dest = bo.slot; }
     else if (cr.resting || cr.mor < 10) task = 'rest';
+    else if (resp === 0 && working(cr)) { task = 'repair'; dest = emerg; resp++; }
     else if (working(cr)) { dest = cr.room; task = S.fire[dest] > 0 || S.breach[dest] > 0 || S.rh[dest] < 50 ? 'repair' : 'work'; }
     else if (wr >= 0) { task = 'repair'; dest = wr; }
     cr.task = task; cr.dest = dest;
@@ -1136,16 +1194,19 @@ function update(dt) {
     cr.mor += (Math.max(0, Math.min(100, goal)) - cr.mor) * Math.min(1, 0.04 * dt);
   }
 
+  autoPosts(dt);
+
   // ----- production et besoins -----
   const eng = workers('engine'), med = workers('med');
   const breaches = S.breach.filter(b => b > 0).length;
-  S.o2 = Math.min(100, S.o2 + (1.0 + eng * 1.6 - S.crew.length * 0.4 - breaches * 3) * dt);
-  if (S.o2 <= 0) { S.o2 = 0; S.crew.forEach(cr => cr.hp -= 3 * dt); if (Math.random() < dt * 0.3) log('Manque d\'oxygène ! Machinerie et colmatage des brèches.'); }
+  S.o2 = Math.min(100, S.o2 + (1.0 + eng * 1.6 - S.crew.length * BAL.crewO2 - breaches * BAL.breachO2) * dt);
+  if (S.o2 <= 0) { S.o2 = 0; S.crew.forEach(cr => cr.hp -= BAL.noO2Hurt * dt); if (Math.random() < dt * 0.3) log('Manque d\'oxygène ! Machinerie et colmatage des brèches.'); }
+  if (!enemies.length && !boarders.length && S.hull < hullMax() * BAL.droneCap) S.hull = Math.min(hullMax() * BAL.droneCap, S.hull + BAL.droneRepair * dt);
   if (S.hull < hullMax() && eng > 0 && S.scrap > 0) { const rep = Math.min(hullMax() - S.hull, eng * 0.8 * dt); S.hull += rep; S.scrap = Math.max(0, S.scrap - rep * 0.3); }
   if (med > 0) { const w = S.crew.filter(cr => cr.hp < hpMax(cr)).sort((a, b) => a.hp - b.hp)[0]; if (w) w.hp = Math.min(hpMax(w), w.hp + med * 5 * dt); }
   const eat = S.crew.reduce((s, cr) => s + (cr.trait === 'frugal' ? 0.5 : 1), 0) * 0.02;
   S.food += (workers('galley') * 0.12 - eat) * dt;
-  if (S.food <= 0) { S.food = 0; S.crew.forEach(cr => cr.hp -= 0.3 * dt); if (Math.random() < dt * 0.05) log('Plus de rations ! L\'équipage a faim.'); }
+  if (S.food <= 0) { S.food = 0; S.crew.forEach(cr => { if (cr.hp > hpMax(cr) * BAL.starveFloor) cr.hp -= 0.3 * dt; }); if (Math.random() < dt * 0.05) log('Plus de rations ! L\'équipage a faim.'); }
   const ro = Math.min(S.ore, workers('refinery') * 0.5 * dt); S.ore -= ro; S.fuel += ro * 0.2;
   const ws = Math.min(S.scrap, workers('workshop') * 0.4 * dt); S.scrap -= ws; S.parts += ws * 0.12;
   const shp = workers('shield');
@@ -1155,13 +1216,14 @@ function update(dt) {
   for (const cr of S.crew.filter(cr => cr.hp <= 0)) { log(`${cr.name} est mort(e).`); burst(add(ship, [cr.x, cr.y + 4, cr.z]), '255,60,60', 10, 20); glitch = 0.3; S.grief = Math.min(40, S.grief + 20); }
   S.crew = S.crew.filter(cr => cr.hp > 0);
   // vaisseau sans équipage : un(e) naufragé(e) finit toujours par être recueilli(e)
-  if (!S.crew.length) { rescueT -= dt; if (rescueT <= 0) { const cr = newCrew(T().bridge); placeCrew(cr); S.crew.push(cr); rescueT = 8; log(`Vaisseau à la dérive... ${cr.name} (${TRAITS[cr.trait].n}), naufragé(e), prend les commandes.`); } } else rescueT = 8;
+  if (!S.crew.length) { rescueT -= dt; if (rescueT <= 0) { const mi = S.rooms.indexOf('mining'), cr = newCrew(mi >= 0 && roomOK(mi) ? mi : T().bridge); placeCrew(cr); S.crew.push(cr); rescueT = 8; log(`Vaisseau à la dérive... ${cr.name} (${TRAITS[cr.trait].n}), naufragé(e), prend les commandes.`); } } else rescueT = 8;
 
   // ----- incendies et brèches -----
   tr.slots.forEach((s, i) => {
     if (S.fire[i] > 0) {
       S.fire[i] = Math.min(1, S.fire[i] + 0.04 * dt);
       if (S.breach[i] > 0) S.fire[i] = Math.max(0, S.fire[i] - 0.5 * dt);   // le vide étouffe les flammes
+      if (S.rh[i] <= 0) S.fire[i] = Math.max(0, S.fire[i] - BAL.burnOut * dt);
       S.rh[i] = Math.max(0, S.rh[i] - 2.5 * S.fire[i] * dt); S.hull -= 0.3 * S.fire[i] * dt;
       if (S.fire[i] > 0.6 && Math.random() < 0.03 * dt) {
         let j = -1, bd = 1e9; tr.slots.forEach((q, k) => { const dd = Math.hypot(q.x - s.x, q.z - s.z); if (k !== i && dd < bd) { bd = dd; j = k; } });
@@ -1169,6 +1231,7 @@ function update(dt) {
       }
       if (Math.random() < dt * 20 * S.fire[i]) burst(add(slotW(i), [(Math.random() - 0.5) * R.w * 0.6, 2, (Math.random() - 0.5) * R.d * 0.6]), '255,120,30', 1, 15);
     }
+    if (S.breach[i] > 0) { S.breach[i] = Math.max(0, S.breach[i] - BAL.breachSeal * dt); if (!S.breach[i]) log(`Brèche colmatée : ${rname(i)}.`); }
     if (S.breach[i] > 0 && Math.random() < dt * 15) burst(add(slotW(i), [0, 3, 0]), '180,220,255', 1, 35);
   });
   if (S.hull <= 0) shipDown();
@@ -1194,12 +1257,21 @@ function update(dt) {
 
   wreckT -= dt * (S.node === 'cimetiere' ? 3 : 1);
   if (!wreck && wreckT <= 0) { const p = unproject(40 + Math.random() * (VW - 80), -30, 0); wreck = { x: p[0], y: p[1], z: p[2], hp: 6 }; log('Épave détectée ! Clique dessus pour la fouiller.'); }
+  // les mineurs fouillent d'eux-mêmes l'épave visible, plus lentement qu'au clic
+  if (wreck && miners > 0) {
+    const q = project([wreck.x, wreck.y, wreck.z]);
+    if (q[0] > 0 && q[0] < VW && q[1] > 0 && q[1] < VH) {
+      wreck.hp -= miners * BAL.autoSalvage * dt;
+      if (Math.random() < dt * 4) burst([wreck.x, wreck.y, wreck.z], '120,255,140', 2, 20);
+      if (wreck.hp <= 0) lootWreck(true);
+    }
+  }
   if (wreck) { const sp = 8 / zoom; wreck.x += leftDir[0] * sp * dt; wreck.z += leftDir[2] * sp * dt; if (gone([wreck.x, wreck.y, wreck.z], 30)) { wreck = null; wreckT = 30 + Math.random() * 30; } }
 
   // ----- pirates -----
   if (!enemies.length && S.node !== 'marchand') {
     S.waveT -= dt * (S.node === 'pirate' ? 1.6 : S.node === 'nebuleuse' ? 0.6 : 1);
-    if (S.waveT <= 0) { spawnWave(); S.waveT = 45 + Math.random() * 20; }
+    if (S.waveT <= 0) { spawnWave(); S.waveT = BAL.waveGap[0] + Math.random() * (BAL.waveGap[1] - BAL.waveGap[0]); }
   }
   const sp0 = project(ship);
   for (const e of enemies) {
@@ -1228,7 +1300,11 @@ function update(dt) {
   let da = want - turretAng; while (da > Math.PI) da -= TAU; while (da < -Math.PI) da += TAU;
   turretAng += da * Math.min(1, dt * 6);
   const gun = workers('guns'); autoCd -= dt;
-  if (gun > 0 && near && autoCd <= 0) { fire(turretTip(), [near.x, near.y, near.z], S.lv.guns, true, 280); autoCd = 2.2 / gun; }
+  if (near && autoCd <= 0) {
+    // sans artilleur, la tourelle tire seule, lentement et moins fort
+    if (gun > 0) { fire(turretTip(), [near.x, near.y, near.z], S.lv.guns, true, 280); autoCd = 2.2 / gun; }
+    else { fire(turretTip(), [near.x, near.y, near.z], S.lv.guns * BAL.baseTurretDmg, true, 240); autoCd = BAL.baseTurretCd; }
+  }
   for (const b of bullets) {
     b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.life -= dt;
     if (b.f) {
@@ -1272,6 +1348,15 @@ function update(dt) {
 
   for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.vx *= 0.95; p.vy *= 0.95; p.vz *= 0.95; p.l -= dt * 1.3; }
   parts = parts.filter(p => p.l > 0);
+}
+
+function lootWreck(auto) {
+  const s = 10 * S.sector + (Math.random() * 10 | 0), fd = 6 + (Math.random() * 8 | 0); S.scrap += s; S.food += fd;
+  let m = `Épave fouillée${auto ? ' par les mineurs' : ''} : +${s}⚙ +${fd}♣`;
+  if (Math.random() < 0.4) { S.fuel += 2; m += ' +2▲'; }
+  if (Math.random() < 0.3) { S.parts += 1; m += ' +1⚒'; }
+  if (Math.random() < 0.35 && S.crew.length < crewCap()) { const cr = newCrew(-1); placeCrew(cr); S.crew.push(cr); m += `. Survivant(e) : ${cr.name} (${TRAITS[cr.trait].n}) !`; }
+  log(m); burst([wreck.x, wreck.y, wreck.z], '150,160,180', 26, 50); wreck = null; wreckT = 35 + Math.random() * 30;
 }
 
 // ---------- Interaction dans les vues 3D ----------
@@ -1335,14 +1420,7 @@ function handleClick(mx, my) {
   else if (p[0] === 'boarder') { const b = p[1]; b.hp -= 3 * S.lv.guns; burst(add(ship, [b.x, b.y + 4, b.z]), '120,230,255', 5, 15); }
   else if (p[0] === 'wreck') {
     wreck.hp--; burst([wreck.x, wreck.y, wreck.z], '120,255,140', 8, 30);
-    if (wreck.hp <= 0) {
-      const s = 10 * S.sector + (Math.random() * 10 | 0), fd = 6 + (Math.random() * 8 | 0); S.scrap += s; S.food += fd;
-      let m = `Épave fouillée : +${s}⚙ +${fd}♣`;
-      if (Math.random() < 0.4) { S.fuel += 2; m += ' +2▲'; }
-      if (Math.random() < 0.3) { S.parts += 1; m += ' +1⚒'; }
-      if (Math.random() < 0.35 && S.crew.length < crewCap()) { const cr = newCrew(-1); placeCrew(cr); S.crew.push(cr); m += `. Survivant(e) : ${cr.name} (${TRAITS[cr.trait].n}) !`; }
-      log(m); burst([wreck.x, wreck.y, wreck.z], '150,160,180', 26, 50); wreck = null; wreckT = 35 + Math.random() * 30;
-    }
+    if (wreck.hp <= 0) lootWreck(false);
   } else if (p[0] === 'slot') {
     const i = p[1], ty = S.rooms[i];
     if (!ty) { buildSlot = i; tab = null; setTab('build'); }
@@ -1417,6 +1495,7 @@ function doAction(a, d) {
     const ev = EVENTS.find(e => e.id === S.event), c = ev && ev.ch[+d.k];
     if (c && (!c.ok || c.ok())) { S.event = null; log(c.go()); }
   }
+  if (a === 'autopost') S.autoPost = !S.autoPost;
   if (a === 'cell') S.cell = +d.k;
   if (a === 'fx') S.fx[d.k] = +d.v;
   if (a === 'reset') { localStorage.removeItem('voiddrift5'); localStorage.removeItem('voiddrift4'); localStorage.removeItem('voiddrift5.bak'); saveT = 1e9; location.reload(); }
@@ -1448,6 +1527,7 @@ function panelHTML(tb) {
     for (const cr of S.crew) h += crewRow(cr);
     const rc = recruitCost();
     h += `<div class="row">${btn(`+ Recruter ${fmt(rc)}`, 'data-a="recruit"', canPay(rc) && S.crew.length < crewCap())}<span class="dim">${S.crew.length >= crewCap() ? 'construis des quartiers' : ''}</span></div>` +
+      `<div class="row" style="margin-top:3px">${btn(`${S.autoPost ? '☑' : '☐'} Postes vacants pourvus automatiquement`, 'data-a="autopost"')}</div>` +
       `<div class="dim">rôle = changer de poste · les sans-poste réparent et éteignent les feux</div>`;
   } else if (tb === 'mod') {
     const tr = T(), nx = TIERS[S.tier + 1];
