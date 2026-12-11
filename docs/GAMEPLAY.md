@@ -4,11 +4,11 @@
 
 | Icône | Ressource | Sources | Usages |
 |---|---|---|---|
-| ⛏ | Minerai | astéroïdes (minage automatique ou au clic) | salles, améliorations, raffinerie |
+| ⛏ | Minerai | astéroïdes (minage automatique ou au clic) | salles, améliorations, raffinerie, recherche, fonderie |
 | ⚙ | Ferraille | épaves, pirates détruits, événements | salles, recrutement, réparations, atelier, comptoir |
 | ▲ | Carburant | raffinerie (minerai → carburant), épaves, comptoir | sauts entre secteurs |
 | ♣ | Rations | hydroponie, épaves, comptoir | nourriture de l'équipage (0,02 par membre et par seconde) |
-| ⚒ | Pièces | atelier (ferraille → pièces), pirates, épaves | niveaux de salle, refontes avancées |
+| ⚒ | Pièces | atelier (ferraille → pièces), fonderie (minerai → pièces), contrats, pirates, épaves | niveaux de salle, refontes avancées |
 
 Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence : un quart de la cargaison perdu et repli d'un secteur, en espace calme), de l'**oxygène** (O₂, affiché sous 60 %) et, avec une salle de boucliers, des **charges de bouclier** ◎.
 
@@ -65,6 +65,12 @@ Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence : un quart de 
 - **Vagues pirates** toutes les 80 à 120 s (minuterie ⚠ dans la barre), la première après 150 s. Leur taille augmente avec le secteur : 1 ou 2 chasseurs au secteur 1.
 - **Tourelle de base :** sans artilleur, la tourelle tire quand même, lentement (toutes les 2,5 s).
 - **Drones de réparation :** hors combat, la coque remonte seule jusqu'à 80 %, sans coût. Au-delà, il faut la machinerie.
+- **Vaisseau amiral** (secteurs 4, 8, 12…) : il garde le secteur et mène la prochaine vague, escorté de quelques chasseurs.
+  - 20 PV × secteur (jauge au-dessus de lui), tirs lourds toutes les 4 à 5,5 s ;
+  - à mi-vie, il largue une équipe d'abordage ;
+  - tant qu'il n'est pas abattu, il revient à chaque vague du secteur (et à chaque retour dans ce secteur après un repli) ;
+  - abattu : ferraille ×8, 5 + secteur pièces, gros bonus de moral.
+  - En simulation au secteur 4 (vaisseau tier 2, 5 membres) : canons niv. 3, combat serré ; niv. 4, victoire avec la moitié de la coque ; niv. 6, en 30 à 50 s.
 - **Types d'ennemis :**
   - **Chasseur :** fragile, tire souvent.
   - **Canonnière** (à partir du secteur 2) : résistante, tirs lourds qui provoquent incendies et brèches.
@@ -90,6 +96,29 @@ Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence : un quart de 
   - **Trou noir :** astéroïdes attirés en nombre, minerai ×1,3, pirates rares.
 - **Décor :** chaque secteur a sa propre scène, adaptée au lieu : planète (géante gazeuse à anneaux, tellurique, océan, glacée, volcanique), lune, trou noir, galaxie spirale, soleil lointain, pulsar, comète de passage. L'astre principal apparaît près du vaisseau ; les autres sont dispersés sur le bureau, à découvrir en déplaçant les fenêtres. Son nom s'affiche dans NAV et dans le Plan. Réglage FX › Décor : complet, discret ou aucun.
 - **Événements à choix**, toutes les 2 à 5 minutes hors combat : capsule de survie, vaisseau fantôme, colporteur, micrométéores, fièvre, rançon pirate, anomalie, anniversaire, conteneur. Certains choix exigent une salle active.
+
+## Objectifs (onglet OBJ)
+
+### Contrats
+
+Trois contrats en cours, renouvelés dès qu'on encaisse : extraire du minerai, abattre des pirates, repousser des vagues, fouiller des épaves, effectuer des sauts, maîtriser des pirates à bord (secteur 3+), abattre un vaisseau amiral (secteur 4+). Les objectifs et les récompenses augmentent avec le secteur ; la récompense est surtout en **pièces**, la ressource qui limite la progression.
+
+- Un contrat rempli fait clignoter OBJ ; on l'encaisse d'un clic. Il ne s'encaisse pas tout seul : une partie laissée seule accumule des contrats remplis.
+- ↻ change un contrat en cours contre 5⚙ × secteur.
+- Le minage et les épaves fouillées hors ligne comptent aussi.
+
+### Recherche
+
+Améliorations permanentes payées en **minerai**, 5 niveaux chacune. Coût : 200⛏ × 2,4^niveau (200, 480, 1 152, 2 765, 6 636), soit environ 67 000⛏ pour tout acheter.
+
+| Recherche | Effet par niveau |
+|---|---|
+| Forage profond | minage +15 % |
+| Fonderie | fond le minerai en pièces : +0,24⚒/min, 8⛏ la pièce (aussi hors ligne) |
+| Blindage réactif | dégâts à la coque −10 % |
+| Agronomie | rations produites +20 % |
+| Propulsion | carburant par saut −15 % (1 au minimum) |
+| Essaim de drones | plafond de réparation gratuite +4 % (jusqu'à 100 %), vitesse +50 % |
 
 ## Évolution du vaisseau
 
@@ -120,6 +149,11 @@ Objectif : **une partie laissée seule sur le bureau survit et accumule des ress
 | Profil | Coques détruites | Morts | Minerai | Ferraille | Évolution |
 |---|---|---|---|---|---|
 | Aucune action | 0 | 3 | ≈ 22 000 | ≈ 3 000 | reste au Moucheron, secteur 1 |
-| Une décision toutes les 10 min | 4 | 65 * | ≈ 12 000 | ≈ 30 | Corsaire Noir, secteurs 1 à 2 |
+| Une décision toutes les 10 min (avant contrats et recherche) | 4 | 65 * | ≈ 12 000 | ≈ 30 | Corsaire Noir, secteurs 1 à 2 |
+| Une décision toutes les 10 min, avec contrats et recherche | 3 | 72 * | ≈ 1 800 | ≈ 90 | Explorateur, secteurs 1 à 2 ; recherche 4-4-4-4-3-3 |
 
 \* le robot de test recrute sans construire d'hydroponie : l'équipage est affamé en permanence.
+
+Les contrats et la recherche absorbent le minerai et fournissent les pièces qui manquaient : le profil léger atteint une forme de vaisseau de plus en 6 h. Une partie sans joueur n'est pas changée (0 coque détruite), elle accumule seulement des contrats remplis non encaissés.
+
+Réglages dans `BAL` : `techBase`, `techGrowth`, `foundry`, `foundryOre`, `bossEvery`, `bossHp`.

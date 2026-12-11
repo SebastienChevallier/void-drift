@@ -52,7 +52,7 @@ Ouvre simplement `void-drift.html` dans Chrome ou Edge. Le jeu tourne alors dans
 | Redimensionner | tirer sur les bords de la fenêtre |
 | Miner, tirer, fouiller une épave | cliquer dessus dans une vue 3D, y compris depuis une caméra |
 | Construire une salle | cliquer sur un emplacement libre (3D ou Plan) |
-| Menus | onglets EQP, VSX, NAV, FX et PLAN de la fenêtre du vaisseau |
+| Menus | onglets EQP, VSX, NAV, OBJ (contrats et recherche), FX et PLAN de la fenêtre du vaisseau |
 | Nouvelle caméra | NAV › « + Caméra », ou menu de l'icône dans la zone de notification |
 | Plan du vaisseau | onglet PLAN, ou menu de l'icône |
 | Rendu 3D brut, sans shader (débogage) | touche `R` |
@@ -84,4 +84,4 @@ docs/
 - Win+D (« afficher le bureau ») masque aussi les fenêtres du jeu.
 - Cliquer sur une fenêtre la fait passer au premier plan une fraction de seconde, puis elle redescend au niveau du bureau.
 - Le niveau bureau repose sur l'API Windows. Sur macOS et Linux, les fenêtres se comportent comme des fenêtres normales.
-- L'équilibrage des chiffres n'a pas encore été réglé sur une longue partie.
+- L'équilibrage est réglé en simulation accélérée (voir docs/GAMEPLAY.md), pas encore sur de vraies parties.

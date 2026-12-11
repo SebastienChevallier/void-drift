@@ -62,7 +62,7 @@
 <div id="note">Simulation du bureau. Le jeu est la surcouche en haut à droite.</div>
 
 <div id="ov">
-  <div id="bar"><div class="r" id="res"></div><span class="t" data-tab="crew">EQP</span><span class="t" data-tab="mod">VSX</span><span class="t" data-tab="nav">NAV</span><span class="t" data-tab="fx">FX</span></div>
+  <div id="bar"><div class="r" id="res"></div><span class="t" data-tab="crew">EQP</span><span class="t" data-tab="mod">VSX</span><span class="t" data-tab="nav">NAV</span><span class="t" data-tab="obj">OBJ</span><span class="t" data-tab="fx">FX</span></div>
   <div id="view">
     <canvas id="gl"></canvas>
     <div id="drop"></div><div id="tip"></div><div id="toast"></div>
@@ -103,6 +103,10 @@ const FXOPT = {
 // Principe : une partie laissée seule sur le bureau survit et accumule lentement des ressources ;
 // les décisions (construire, sauter, refondre) et les clics accélèrent la progression.
 const BAL = {
+  // recherche : coût de base en minerai, multiplié à chaque niveau ; fonderie (pièces par seconde et par niveau)
+  techBase: 200, techGrowth: 2.4, foundry: 0.004, foundryOre: 8,
+  // vaisseau amiral : tous les bossEvery secteurs, PV = bossHp × secteur
+  bossEvery: 4, bossHp: 20,
   firstWave: 150,          // s avant la première vague d'une nouvelle partie
   waveGap: [80, 120],       // s entre deux vagues (hors repaire pirate / nébuleuse)
   waveAfterDown: 150,      // répit après une coque détruite
@@ -742,6 +746,12 @@ const M = {};
   g = Geo(); ell(g, 0, 6.6, 0, 1.6, 1.7, 1.6, hex('#ffd8b0'), 0, 8, 5); M.head = mesh(g);
   g = Geo(); extrude(g, [[-12, 0], [2, -5], [7, -12], [11, -12], [9, -4], [11, 0], [9, 4], [11, 12], [7, 12], [2, 5]], -1.6, 1.6, hex('#c83a3a'), 0, 0.85, 0.85);
   ell(g, -2, 1.6, 0, 4, 1.6, 2, hex('#9ef'), 0.5, 10, 5); box(g, 10.6, 0, 0, 1, 2.4, 6, hex('#ff9a40'), 1); M.enemy = mesh(g);
+  // vaisseau amiral : coque en flèche deux fois plus grande, deux ailerons, passerelle et trois tuyères
+  g = Geo(); extrude(g, [[-26, 0], [-6, -9], [6, -24], [18, -24], [14, -8], [22, -4], [22, 4], [14, 8], [18, 24], [6, 24], [-6, 9]], -3, 3, hex('#8a2a2a'), 0, 0.85, 0.85);
+  box(g, 4, 5, 0, 14, 4, 10, hex('#5a5f6c')); box(g, 0, 8.5, 0, 6, 3, 6, hex('#3a404c')); ell(g, -1, 10.5, 0, 2.6, 1.2, 2.6, hex('#f55'), 0.8, 10, 5);
+  for (const z of [-6, 0, 6]) box(g, 22.6, 0, z, 1.2, 3, 3.6, hex('#ff5030'), 1);
+  for (const z of [-17, 17]) { box(g, 4, 4, z, 6, 2, 3, METAL); cylX(g, -10, 4, 5, z, 0.9, 0.9, hex('#c8cedc'), 0, 8); }
+  M.boss = mesh(g);
   g = Geo(); seed = 7;
   for (let k = 0; k < 6; k++) box(g, (rnd() - 0.5) * 22, (rnd() - 0.5) * 6, (rnd() - 0.5) * 14, 4 + rnd() * 10, 2 + rnd() * 3, 3 + rnd() * 8, hex('#6a6f7a'), 0, rnd() * 3);
   box(g, -4, 4, 0, 2, 2, 2, hex('#5f8'), 1); M.wreck = mesh(g);
@@ -807,13 +817,54 @@ function genChoices() {
   return out;
 }
 
+// Recherche : améliorations permanentes payées en minerai (le minerai s'accumule vite, voici où le dépenser)
+const TECH = {
+  forage:     { n: 'Forage profond',   d: lv => `minage +${15 * lv} %` },
+  fonderie:   { n: 'Fonderie',         d: lv => `fond le minerai en pièces : ${(lv * BAL.foundry * 60).toFixed(2).replace('.', ',')}⚒/min (${BAL.foundryOre}⛏ la pièce)` },
+  blindage:   { n: 'Blindage réactif', d: lv => `dégâts à la coque −${10 * lv} %` },
+  culture:    { n: 'Agronomie',        d: lv => `rations produites +${20 * lv} %` },
+  propulsion: { n: 'Propulsion',       d: lv => `carburant par saut −${15 * lv} %` },
+  drones:     { n: 'Essaim de drones', d: lv => `drones : coque jusqu'à ${Math.round(droneCap(lv) * 100)} %, ×${(1 + 0.5 * lv).toFixed(1).replace('.', ',')} plus vite` },
+};
+const TECH_MAX = 5;
+const tl = k => (S.tech && S.tech[k]) || 0;
+const techCost = k => ({ ore: Math.round(BAL.techBase * BAL.techGrowth ** tl(k)) });
+const droneCap = (lv = tl('drones')) => Math.min(1, BAL.droneCap + 0.04 * lv);
+const jumpCost = c => Math.max(1, Math.round(c.cost * (1 - 0.15 * tl('propulsion'))));
+
+// Contrats : trois objectifs en cours, récompensés surtout en pièces (la ressource rare)
+const CONTRACTS = {
+  mine:  { n: g => `Extraire ${g}⛏`,          goal: () => 100 * S.sector * (1 + S.tier),  rw: () => ({ parts: 2 + S.sector, scrap: 10 * S.sector }) },
+  kill:  { n: g => `Abattre ${g} pirates`,      goal: () => 3 + 2 * S.sector,               rw: () => ({ parts: 3 + S.sector, scrap: 15 * S.sector }) },
+  wave:  { n: g => `Repousser ${g} vagues`,     goal: () => 2 + S.sector,                   rw: () => ({ parts: 2 + S.sector, food: 20 }) },
+  wreck: { n: g => `Fouiller ${g} épaves`,      goal: () => 3 + S.sector,                   rw: () => ({ parts: 2 + S.sector, fuel: 4 }) },
+  jump:  { n: g => `Effectuer ${g} sauts`,      goal: () => 2 + (Math.random() * 2 | 0),   rw: () => ({ parts: 3 + S.sector, ore: 80 * S.sector }) },
+  board: { n: g => `Maîtriser ${g} pirates à bord`, goal: () => 3 + S.sector,              rw: () => ({ parts: 4 + S.sector, scrap: 20 * S.sector }), min: 3 },
+  boss:  { n: () => 'Abattre un vaisseau amiral', goal: () => 1,                            rw: () => ({ parts: 8 + 2 * S.sector, fuel: 8 }), min: 4 },
+};
+function newContract() {
+  const ks = Object.keys(CONTRACTS).filter(k => (CONTRACTS[k].min || 0) <= S.sector && !S.contracts.some(c => c.k === k));
+  const k = ks[Math.random() * ks.length | 0], C = CONTRACTS[k], rw = C.rw();
+  for (const r in rw) rw[r] = Math.round(rw[r]);
+  return { k, goal: Math.round(C.goal()), p: 0, rw };
+}
+function ensureContracts() { S.contracts = (S.contracts || []).filter(c => CONTRACTS[c.k]); while (S.contracts.length < 3) S.contracts.push(newContract()); }
+// avancement d'un contrat : appelé par la simulation (minage, combats, épaves, sauts) et l'estimation hors ligne
+function prog(k, n = 1) {
+  for (const c of S.contracts) if (c.k === k && c.p < c.goal) {
+    c.p = Math.min(c.goal, c.p + n);
+    if (c.p >= c.goal) log(`Contrat rempli : ${CONTRACTS[k].n(c.goal)}. Récompense à encaisser dans OBJ.`);
+  }
+}
+const contractsDone = () => (S.contracts || []).filter(c => c.p >= c.goal).length;
+
 // équipage de départ : deux membres aux noms distincts
 function twoCrew() { const a = newCrew(1), b = newCrew(0); while (b.name === a.name) b.name = NAMES[Math.random() * NAMES.length | 0]; return [a, b]; }
 const DEF = () => ({
   ore: 20, scrap: 10, fuel: 8, food: 60, parts: 0, o2: 100, hull: 100, sector: 1, waveT: BAL.firstWave, tier: 0, cell: 1,
   rooms: ['mining', 'bridge'], rl: [1, 1], rh: [100, 100], fire: [0, 0], breach: [0, 0],
   lv: { laser: 1, guns: 1, hull: 1 }, crew: twoCrew(),
-  shield: 0, autoPost: true, evT: 150, node: 'calme', next: null, event: null, evName: '', journal: [], cheer: 0, grief: 0, lastSave: Date.now(),
+  shield: 0, autoPost: true, tech: {}, contracts: [], bossDone: 0, kills: 0, evT: 150, node: 'calme', next: null, event: null, evName: '', journal: [], cheer: 0, grief: 0, lastSave: Date.now(),
 });
 // chargement tolérant : sauvegarde principale, puis copie de secours, puis ancienne version, sinon nouvelle partie
 function loadSave() {
@@ -838,6 +889,7 @@ function migrate() {
   fitArrays();
   S.crew.forEach(cr => { const c = newCrew(cr.room); for (const k in c) if (cr[k] === undefined) cr[k] = c[k]; });
   if (!S.next) S.next = genChoices();
+  ensureContracts();
 }
 migrate();
 S.fx = Object.assign({ edge: 1, gamma: 1, bloom: 1, scan: 1, glitch: 1, mode: 0, decor: 0 }, S.fx || {});
@@ -1228,7 +1280,15 @@ function drawFx() {
     const a = project([b.x, b.y, b.z]), c = project([b.x - b.vx * 0.03, b.y - b.vy * 0.03, b.z - b.vz * 0.03]);
     f2.strokeStyle = b.f ? '#7ef' : b.heavy ? '#f4c' : '#f65'; f2.lineWidth = b.heavy ? 3.5 : 2; f2.beginPath(); f2.moveTo(a[0], a[1]); f2.lineTo(c[0], c[1]); f2.stroke();
   }
-  for (const e of enemies) { const a = project(add([e.x, e.y, e.z], [11 * Math.cos(e.ry), 0, -11 * Math.sin(e.ry)])); glowAt(a[0], a[1], 7, ETYPE[e.type || 'chasseur'].glow, 0.7); }
+  for (const e of enemies) {
+    const big = e.type === 'amiral', r = big ? 23 : 11, a = project(add([e.x, e.y, e.z], [r * Math.cos(e.ry), 0, -r * Math.sin(e.ry)]));
+    glowAt(a[0], a[1], big ? 14 : 7, ETYPE[e.type || 'chasseur'].glow, 0.7);
+    if (big && e.max) {   // jauge de vie de l'amiral
+      const c = project([e.x, e.y + 14, e.z]), w = 46, k = Math.max(0, e.hp / e.max);
+      f2.fillStyle = 'rgba(255,60,40,.25)'; f2.fillRect(c[0] - w / 2, c[1] - 26, w, 4);
+      f2.fillStyle = 'rgba(255,90,60,.95)'; f2.fillRect(c[0] - w / 2, c[1] - 26, w * k, 4);
+    }
+  }
   if (wreck && Math.sin(t * 5) > 0) { const a = project([wreck.x, wreck.y + 4, wreck.z]); glowAt(a[0], a[1], 6, '80,255,120', 0.8); }
   if (Math.sin(t * 2.5) > 0.5) { const a = project(add(ship, [T().len / 2 - 10, 0, 0])); glowAt(a[0], a[1], 4, '80,255,120', 1); }
   for (const p of parts) { const a = project([p.x, p.y, p.z]); f2.fillStyle = `rgba(${p.c},${p.l})`; f2.fillRect(a[0] - 1, a[1] - 1, 2.2, 2.2); }
@@ -1282,7 +1342,7 @@ function draw3D() {
   // 3) liserés autour des ouvertures, tourelle, ennemis
   tr.slots.forEach((s, i) => { const p = slotW(i); draw(rimMesh(R), p[0], p[1], p[2], 0, S.fire[i] > 0 ? [1.6, 0.6, 0.3] : [1, 1, 1], 0.6); });
   const tp = turretW(); draw(M.turret, tp[0], tp[1], tp[2], turretAng);
-  for (const e of enemies) draw(M.enemy, e.x, e.y, e.z, e.ry, e.flash > 0 ? [3, 3, 3] : ETYPE[e.type || 'chasseur'].tint);
+  for (const e of enemies) draw(e.type === 'amiral' ? M.boss : M.enemy, e.x, e.y, e.z, e.ry, e.flash > 0 ? [3, 3, 3] : ETYPE[e.type || 'chasseur'].tint);
   gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
@@ -1349,7 +1409,10 @@ const ETYPE = {
   chasseur:   { n: 'Chasseur',   hp: 3, cool: [2, 4.5], tint: [1, 1, 1],         glow: '255,140,40' },
   canonniere: { n: 'Canonnière', hp: 9, cool: [5, 7],   tint: [0.55, 0.5, 1.4],  glow: '255,60,200' },
   abordeur:   { n: 'Abordeur',   hp: 5, cool: [99, 99], tint: [0.5, 1.3, 0.55],  glow: '120,255,90' },
+  amiral:     { n: 'Vaisseau amiral', hp: BAL.bossHp, cool: [4, 5.5], tint: [1.5, 0.4, 0.35], glow: '255,40,40' },
 };
+// un vaisseau amiral garde chaque secteur multiple de BAL.bossEvery, jusqu'à ce qu'il soit abattu
+const bossSector = () => S.sector % BAL.bossEvery === 0 && (S.bossDone || 0) < S.sector && S.node !== 'marchand';
 function burst(p, col, n, sp = 40) {
   for (let k = 0; k < n; k++) { const v = nrm([Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5]), s = Math.random() * sp / zoom; parts.push({ x: p[0], y: p[1], z: p[2], vx: v[0] * s, vy: v[1] * s, vz: v[2] * s, l: 1, c: col }); }
   if (parts.length > 500) parts.splice(0, parts.length - 500);
@@ -1362,12 +1425,19 @@ function spawnAsteroid() {
   asteroids.push({ id: ++astId, v, x: p[0], y: p[1], z: p[2], r, vx: leftDir[0] * sp, vz: leftDir[2] * sp, rot: 0, vr: (Math.random() - 0.5) * 0.8, hp, max: hp, flash: 0, mesh: asteroidMesh(r, v) });
 }
 function spawnWave() {
-  const n = Math.max(1, Math.round((0.4 + S.sector * 0.55) * (S.node === 'pirate' ? 1.5 : 1) + Math.random() * 1.2));
+  const boss = bossSector() && !enemies.some(e => e.type === 'amiral');
+  // l'amiral n'est escorté que de quelques chasseurs
+  const n = boss ? Math.ceil(S.sector / BAL.bossEvery) : Math.max(1, Math.round((0.4 + S.sector * 0.55) * (S.node === 'pirate' ? 1.5 : 1) + Math.random() * 1.2));
   for (let k = 0; k < n; k++) {
     const r = Math.random();
-    const type = S.sector >= 3 && r < 0.22 ? 'abordeur' : S.sector >= 2 && r < 0.5 ? 'canonniere' : 'chasseur';
+    const type = boss ? 'chasseur' : S.sector >= 3 && r < 0.22 ? 'abordeur' : S.sector >= 2 && r < 0.5 ? 'canonniere' : 'chasseur';
     const p = unproject(40 + Math.random() * (VW - 80), -30 - k * 25, 8), E = ETYPE[type];
     enemies.push({ type, x: p[0], y: p[1], z: p[2], hsx: 0.1 + Math.random() * 0.8, hsy: 22 + Math.random() * 60, hp: E.hp * S.sector, cool: 2 + Math.random() * 3, ph: Math.random() * 6, flash: 0, ry: 0 });
+  }
+  if (boss) {
+    const p = unproject(VW * 0.6, -60, 8), hp = BAL.bossHp * S.sector;
+    enemies.push({ type: 'amiral', x: p[0], y: p[1], z: p[2], hsx: 0.62, hsy: 62, hp, max: hp, cool: 4, ph: 0, flash: 0, ry: 0 });
+    log(`ALERTE ! Un vaisseau amiral mène la vague (${hp} PV).`); glitch = 0.8; shake = 0.5; return;
   }
   log(`Alerte ! ${n} pirate(s) en approche.`); glitch = 0.4;
 }
@@ -1390,7 +1460,7 @@ function hitShip(b) {
   if (S.shield >= 1) { S.shield -= 1; shieldHit = 0.5; burst(p, '120,200,255', 8, 40); return; }
   if (Math.random() < Math.min(0.45, workers('bridge') * 0.12)) { burst(p, '120,200,255', 5); return; }   // esquive du pilote
   const k = b.heavy ? 1.8 : 1, si = b.si;
-  S.hull -= (3 + S.sector * 1.5) * k; shake = 0.3; glitch = Math.max(glitch, 0.15);
+  S.hull -= (3 + S.sector * 1.5) * k * (1 - 0.1 * tl('blindage')); shake = 0.3; glitch = Math.max(glitch, 0.15);
   burst(p, '255,180,60', 14);
   if (si != null && si < S.rh.length) {
     S.rh[si] = Math.max(0, S.rh[si] - 14 * k);
@@ -1473,16 +1543,17 @@ function offline(sec, why = 'Pendant ton absence') {
   if (!(sec >= 60)) return;
   // production estimée à 60 % : l'équipage alterne travail et repos
   const P = type => S.crew.filter(cr => working(cr) && S.rooms[cr.room] === type).reduce((s, cr) => s + eff(cr, type) * lvMul(cr.room) * roomOK(cr.room), 0) * 0.6;
-  const g = { ore: P('mining') * 2.2 * S.lv.laser * 0.5 * sec };
+  const g = { ore: P('mining') * 2.2 * S.lv.laser * 0.5 * (1 + 0.15 * tl('forage')) * sec };
   const eat = S.crew.reduce((s, cr) => s + (cr.trait === 'frugal' ? 0.5 : 1), 0) * 0.02;
   // épaves fouillées par les mineurs : environ une par minute, rendement moyen d'une fouille
   const wrecks = P('mining') > 0 ? sec / 60 : 0;
   g.scrap = wrecks * (10 * S.sector + 5); S.scrap += g.scrap;
-  g.food = (P('galley') * 0.12 - eat) * sec + wrecks * 10;
-  S.hull = Math.max(S.hull, Math.min(hullMax() * BAL.droneCap, S.hull + BAL.droneRepair * sec));
-  S.ore += g.ore;
+  g.food = (P('galley') * 0.12 * (1 + 0.2 * tl('culture')) - eat) * sec + wrecks * 10;
+  S.hull = Math.max(S.hull, Math.min(hullMax() * droneCap(), S.hull + BAL.droneRepair * (1 + 0.5 * tl('drones')) * sec));
+  S.ore += g.ore; prog('mine', Math.floor(g.ore)); prog('wreck', Math.floor(wrecks));
   const ro = Math.min(S.ore, P('refinery') * 0.5 * sec); S.ore -= ro; g.fuel = ro * 0.2;
   const ws = Math.min(S.scrap, P('workshop') * 0.4 * sec); S.scrap -= ws; g.parts = ws * 0.12;
+  const fo = Math.min(S.ore / BAL.foundryOre, tl('fonderie') * BAL.foundry * 0.6 * sec); S.ore -= fo * BAL.foundryOre; g.parts += fo; g.ore -= fo * BAL.foundryOre;
   if (S.node === 'geante') g.fuel += 0.02 * 0.6 * sec;
   S.food = Math.max(0, S.food + g.food); S.fuel += g.fuel; S.parts += g.parts;
   S.crew.forEach(cr => { if (working(cr)) cr.xp[S.rooms[cr.room]] = (cr.xp[S.rooms[cr.room]] || 0) + sec * 0.3; cr.fat = 0; });
@@ -1558,14 +1629,15 @@ function update(dt) {
   const breaches = S.breach.filter(b => b > 0).length;
   S.o2 = Math.min(100, S.o2 + (1.0 + eng * 1.6 - S.crew.length * BAL.crewO2 - breaches * BAL.breachO2) * dt);
   if (S.o2 <= 0) { S.o2 = 0; S.crew.forEach(cr => cr.hp -= BAL.noO2Hurt * dt); if (Math.random() < dt * 0.3) log('Manque d\'oxygène ! Machinerie et colmatage des brèches.'); }
-  if (!enemies.length && !boarders.length && S.hull < hullMax() * BAL.droneCap) S.hull = Math.min(hullMax() * BAL.droneCap, S.hull + BAL.droneRepair * dt);
+  if (!enemies.length && !boarders.length && S.hull < hullMax() * droneCap()) S.hull = Math.min(hullMax() * droneCap(), S.hull + BAL.droneRepair * (1 + 0.5 * tl('drones')) * dt);
   if (S.hull < hullMax() && eng > 0 && S.scrap > 0) { const rep = Math.min(hullMax() - S.hull, eng * 0.8 * dt); S.hull += rep; S.scrap = Math.max(0, S.scrap - rep * 0.3); }
   if (med > 0) { const w = S.crew.filter(cr => cr.hp < hpMax(cr)).sort((a, b) => a.hp - b.hp)[0]; if (w) w.hp = Math.min(hpMax(w), w.hp + med * 5 * dt); }
   const eat = S.crew.reduce((s, cr) => s + (cr.trait === 'frugal' ? 0.5 : 1), 0) * 0.02;
-  S.food += (workers('galley') * 0.12 - eat) * dt;
+  S.food += (workers('galley') * 0.12 * (1 + 0.2 * tl('culture')) - eat) * dt;
   if (S.food <= 0) { S.food = 0; S.crew.forEach(cr => { if (cr.hp > hpMax(cr) * BAL.starveFloor) cr.hp -= 0.3 * dt; }); if (Math.random() < dt * 0.05) log('Plus de rations ! L\'équipage a faim.'); }
   const ro = Math.min(S.ore, workers('refinery') * 0.5 * dt); S.ore -= ro; S.fuel += ro * 0.2;
   const ws = Math.min(S.scrap, workers('workshop') * 0.4 * dt); S.scrap -= ws; S.parts += ws * 0.12;
+  const fo = tl('fonderie') * BAL.foundry * dt; if (fo && S.ore >= fo * BAL.foundryOre) { S.ore -= fo * BAL.foundryOre; S.parts += fo; }
   const shp = workers('shield');
   S.smax = S.node === 'nebuleuse' ? 0 : Math.floor(shp * 1.5);
   S.shield = Math.min(S.smax, S.shield + shp * 0.2 * dt);
@@ -1605,9 +1677,9 @@ function update(dt) {
   }
   for (const a of asteroids) {
     a.x += a.vx * dt; a.z += a.vz * dt; a.rot += a.vr * dt; a.flash -= dt;
-    if (a === target && miners > 0) { a.hp -= miners * 2.5 * S.lv.laser * dt; if (Math.random() < dt * 25) burst([a.x, a.y, a.z], '255,200,90', 1, 30); }
+    if (a === target && miners > 0) { a.hp -= miners * 2.5 * S.lv.laser * (1 + 0.15 * tl('forage')) * dt; if (Math.random() < dt * 25) burst([a.x, a.y, a.z], '255,200,90', 1, 30); }
   }
-  for (const a of asteroids.filter(a => a.hp <= 0)) { const gain = Math.round(a.max * 0.9 * oreMul); S.ore += gain; log(`+${gain}⛏`); burst([a.x, a.y, a.z], '200,160,110', 26, 50); }
+  for (const a of asteroids.filter(a => a.hp <= 0)) { const gain = Math.round(a.max * 0.9 * oreMul); S.ore += gain; prog('mine', gain); log(`+${gain}⛏`); burst([a.x, a.y, a.z], '200,160,110', 26, 50); }
   const gone = (p, m) => { const q = project(p); return q[1] > VH + m || q[0] < -400 || q[0] > VW + 400 || q[1] < -600; };
   for (const a of asteroids) if (a.hp <= 0 || gone([a.x, a.y, a.z], 40)) { a.dead = true; freeMesh(a.mesh); }
   asteroids = asteroids.filter(a => !a.dead);
@@ -1643,9 +1715,10 @@ function update(dt) {
       e.x += (h[0] - e.x) * Math.min(1, dt * 0.8); e.z += (h[2] - e.z) * Math.min(1, dt * 0.8);
     }
     e.ry = Math.atan2(ship[2] - e.z, -(ship[0] - e.x));
+    if (e.type === 'amiral' && !e.launched && e.hp < e.max / 2) { e.launched = true; board(2 + (S.sector >= 8 ? 1 : 0)); log('L\'amiral largue une équipe d\'abordage !'); }
     e.cool -= dt;
     if (e.type !== 'abordeur' && e.cool <= 0 && project([e.x, e.y, e.z])[1] > 5) {
-      const si = Math.random() * tr.slots.length | 0, p = slotW(si), heavy = e.type === 'canonniere';
+      const si = Math.random() * tr.slots.length | 0, p = slotW(si), heavy = e.type === 'canonniere' || e.type === 'amiral';
       fire([e.x, e.y, e.z], [p[0] + (Math.random() - 0.5) * R.w * 0.6, p[1] + 4, p[2] + (Math.random() - 0.5) * R.d * 0.6], 1, false, heavy ? 110 : 140, { si, heavy });
       const c = ETYPE[e.type].cool; e.cool = c[0] + Math.random() * (c[1] - c[0]);
     }
@@ -1666,20 +1739,25 @@ function update(dt) {
   for (const b of bullets) {
     b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.life -= dt;
     if (b.f) {
-      for (const e of enemies) if (Math.hypot(e.x - b.x, e.y - b.y, e.z - b.z) < 10) { e.hp -= b.dmg; e.flash = 0.1; b.dead = true; burst([b.x, b.y, b.z], '90,230,255', 6); break; }
+      for (const e of enemies) if (Math.hypot(e.x - b.x, e.y - b.y, e.z - b.z) < (e.type === 'amiral' ? 22 : 10)) { e.hp -= b.dmg; e.flash = 0.1; b.dead = true; burst([b.x, b.y, b.z], '90,230,255', 6); break; }
       if (b.life < -2) b.dead = true;
     } else if (b.life <= 0) { b.dead = true; hitShip(b); }
   }
   bullets = bullets.filter(b => !b.dead);
   const loot = S.node === 'pirate' ? 1.5 : 1;
   for (const e of enemies.filter(e => e.hp <= 0)) {
-    const s = Math.round(4 * S.sector * loot * (e.type === 'canonniere' ? 2 : 1)); S.scrap += s; S.ore += 2 * S.sector;
+    const s = Math.round(4 * S.sector * loot * (e.type === 'canonniere' ? 2 : e.type === 'amiral' ? 8 : 1)); S.scrap += s; S.ore += 2 * S.sector;
     let m = `${ETYPE[e.type].n} détruit(e). +${s}⚙`;
-    if (Math.random() < 0.25) { S.parts += 1; m += ' +1⚒'; }
-    burst([e.x, e.y, e.z], '255,130,40', 34, 70); shake = 0.2; log(m);
+    S.kills = (S.kills || 0) + 1; prog('kill');
+    if (e.type === 'amiral') {
+      const pa = 5 + S.sector; S.parts += pa; S.bossDone = Math.max(S.bossDone || 0, S.sector); prog('boss');
+      m = `VAISSEAU AMIRAL ABATTU ! +${s}⚙ +${pa}⚒`; S.cheer = Math.min(30, S.cheer + 20); glitch = 1; shake = 0.8;
+      burst([e.x, e.y, e.z], '255,80,40', 90, 120);
+    } else if (Math.random() < 0.25) { S.parts += 1; m += ' +1⚒'; }
+    burst([e.x, e.y, e.z], '255,130,40', 34, 70); shake = Math.max(shake, 0.2); log(m);
   }
   const had = enemies.length; enemies = enemies.filter(e => e.hp > 0);
-  if (had && !enemies.length) { log('Vague repoussée !'); bullets = bullets.filter(b => b.f); S.cheer = Math.min(30, S.cheer + 8); }
+  if (had && !enemies.length) { log('Vague repoussée !'); prog('wave'); bullets = bullets.filter(b => b.f); S.cheer = Math.min(30, S.cheer + 8); }
 
   // ----- pirates à bord -----
   for (const b of boarders) {
@@ -1698,7 +1776,7 @@ function update(dt) {
     b.in = tr.slots.findIndex(q => Math.abs(b.x - q.x) < R.w / 2 - 0.5 && Math.abs(b.z - q.z) < R.d / 2 - 0.5);
     b.y = (b.in >= 0 ? tr.slots[b.in].y : sd.y) - R.h;
   }
-  for (const b of boarders.filter(b => b.hp <= 0)) { const s = 6 * S.sector; S.scrap += s; S.cheer = Math.min(30, S.cheer + 5); log(`Pirate maîtrisé à bord. +${s}⚙`); burst(add(ship, [b.x, b.y + 4, b.z]), '255,60,60', 12, 20); }
+  for (const b of boarders.filter(b => b.hp <= 0)) { const s = 6 * S.sector; S.scrap += s; S.cheer = Math.min(30, S.cheer + 5); prog('board'); log(`Pirate maîtrisé à bord. +${s}⚙`); burst(add(ship, [b.x, b.y + 4, b.z]), '255,60,60', 12, 20); }
   boarders = boarders.filter(b => b.hp > 0);
 
   // ----- événements -----
@@ -1714,7 +1792,7 @@ function lootWreck(auto) {
   if (Math.random() < 0.4) { S.fuel += 2; m += ' +2▲'; }
   if (Math.random() < 0.3) { S.parts += 1; m += ' +1⚒'; }
   if (Math.random() < 0.35 && S.crew.length < crewCap()) { const cr = newCrew(-1); placeCrew(cr); S.crew.push(cr); m += `. Survivant(e) : ${cr.name} (${TRAITS[cr.trait].n}) !`; }
-  log(m); burst([wreck.x, wreck.y, wreck.z], '150,160,180', 26, 50); wreck = null; wreckT = 35 + Math.random() * 30;
+  prog('wreck'); log(m); burst([wreck.x, wreck.y, wreck.z], '150,160,180', 26, 50); wreck = null; wreckT = 35 + Math.random() * 30;
 }
 
 // ---------- Interaction dans les vues 3D ----------
@@ -1800,6 +1878,7 @@ const lvCost = {
   hull:  () => ({ scrap: Math.round(20 * 1.7 ** (S.lv.hull - 1)) }),
 };
 const LVN = { laser: 'Laser', guns: 'Canons', hull: 'Blindage' };
+const rerollCost = () => ({ scrap: 5 * S.sector });
 const recruitCost = () => ({ scrap: Math.round((25 + S.crew.length * 10) * (S.node === 'marchand' ? 0.6 : 1)) });
 const TRADES = {
   fuel:  { l: '5▲',  c: { scrap: 25 }, g: () => S.fuel += 5 },
@@ -1840,12 +1919,13 @@ function doAction(a, d) {
   if (a === 'build') { const ty = d.k, s = +d.s, rc = roomCost(ty); if (canPay(rc) && s >= 0 && !S.rooms[s]) { pay(rc); S.rooms[s] = ty; S.rl[s] = 1; S.rh[s] = 100; glitch = 0.3; log(`${ROOMDEF[ty].label} construite.`); if (ROLE === 'ship' && tab) setTab(null); } }
   if (a === 'jump') {
     const c = S.next[+d.j];
-    if (c && S.fuel >= c.cost && canJump()) {
-      S.fuel -= c.cost; S.sector++; S.node = c.type; S.next = genChoices(); S.scene = null; ensureScene();
+    if (c && S.fuel >= jumpCost(c) && canJump()) {
+      S.fuel -= jumpCost(c); S.sector++; prog('jump'); S.node = c.type; S.next = genChoices(); S.scene = null; ensureScene();
       asteroids.forEach(x => freeMesh(x.mesh)); asteroids = []; target = null; wreck = null; glitch = 1.2; shake = 0.6;
       S.waveT = c.type === 'pirate' ? 20 : 40;
       log(`Saut effectué. Secteur ${S.sector} : ${NODES[c.type].n}.`);
       if (c.type === 'signal') triggerEvent();
+      if (bossSector()) { S.waveT = Math.min(S.waveT, 30); log(`Un vaisseau amiral pirate garde le secteur ${S.sector}. Préparez-vous !`); }
     }
   }
   if (a === 'trade') { const tr = TRADES[d.k]; if (tr && S.node === 'marchand' && canPay(tr.c)) { pay(tr.c); tr.g(); } }
@@ -1853,6 +1933,12 @@ function doAction(a, d) {
     const ev = EVENTS.find(e => e.id === S.event), c = ev && ev.ch[+d.k];
     if (c && (!c.ok || c.ok())) { S.event = null; log(c.go()); }
   }
+  if (a === 'claim') {
+    const i = +d.k, c = S.contracts[i];
+    if (c && c.p >= c.goal) { for (const r in c.rw) S[r] += c.rw[r]; log(`Contrat encaissé : ${fmt(c.rw)}.`); S.contracts.splice(i, 1); ensureContracts(); }
+  }
+  if (a === 'reroll') { const i = +d.k, rc = rerollCost(); if (S.contracts[i] && S.contracts[i].p < S.contracts[i].goal && canPay(rc)) { pay(rc); S.contracts.splice(i, 1); ensureContracts(); } }
+  if (a === 'tech') { const k = d.k, c = techCost(k); if (TECH[k] && tl(k) < TECH_MAX && canPay(c)) { pay(c); S.tech[k] = tl(k) + 1; log(`Recherche : ${TECH[k].n} niveau ${S.tech[k]}.`); } }
   if (a === 'autopost') S.autoPost = !S.autoPost;
   if (a === 'cell') S.cell = +d.k;
   if (a === 'fx') S.fx[d.k] = +d.v;
@@ -1868,7 +1954,7 @@ const resLine = () =>
   (S.o2 < 60 ? `<span class="o2" style="color:${S.o2 < 25 ? '#f55' : ''}">O₂${Math.round(S.o2)}%</span>` : '') +
   `<span class="hul">◈${Math.ceil(S.hull)}/${hullMax()}</span>` + (S.smax ? `<span style="color:#6cf">◎${Math.floor(S.shield)}/${S.smax}</span>` : '') +
   `<span>☺${S.crew.length}/${crewCap()}</span>` +
-  (boarders.length ? `<span style="color:#f44">⚔ ABORDAGE</span>` : enemies.length ? `<span style="color:#f66">⚠ COMBAT</span>` : S.node === 'marchand' ? `<span class="wav">☮ comptoir</span>` : `<span class="wav">⚠${Math.ceil(S.waveT)}s</span>`) +
+  (boarders.length ? `<span style="color:#f44">⚔ ABORDAGE</span>` : enemies.some(e => e.type === 'amiral') ? `<span style="color:#f44">☠ AMIRAL</span>` : enemies.length ? `<span style="color:#f66">⚠ COMBAT</span>` : S.node === 'marchand' ? `<span class="wav">☮ comptoir</span>` : `<span class="wav">⚠${Math.ceil(S.waveT)}s</span>`) +
   `<span class="sec">S${S.sector}</span>`;
 function crewRow(cr) {
   const w = working(cr), lbl = w ? ROOMDEF[S.rooms[cr.room]].role : 'Sans poste', col = w ? ROOMDEF[S.rooms[cr.room]].col : [140, 150, 160];
@@ -1904,7 +1990,7 @@ function panelHTML(tb) {
     h += `<h4>Secteur ${S.sector} · ${NODES[S.node].n} <span class="dim">· ${NODES[S.node].d}</span></h4>` + (S.scene ? `<div class="dim">en vue : ${S.scene.name}</div>` : '');
     const why = !workers('bridge') ? 'pilote au poste requis' : enemies.length || boarders.length ? 'impossible en combat' : '';
     h += `<div class="dim">Prochains sauts${why ? ' · ' + why : ''}</div>`;
-    S.next.forEach((c, i) => { h += `<div class="row">${btn(`» ${NODES[c.type].n.padEnd(18, ' ')} ${c.cost}▲`, `data-a="jump" data-j="${i}"`, S.fuel >= c.cost && canJump())}<span class="dim">${NODES[c.type].d}</span></div>`; });
+    S.next.forEach((c, i) => { h += `<div class="row">${btn(`» ${NODES[c.type].n.padEnd(18, ' ')} ${jumpCost(c)}▲`, `data-a="jump" data-j="${i}"`, S.fuel >= jumpCost(c) && canJump())}<span class="dim">${NODES[c.type].d}</span></div>`; });
     if (S.node === 'marchand') {
       h += `<h4>Comptoir</h4>`;
       for (const [k, tr] of Object.entries(TRADES)) h += `<div class="row">${btn(`${fmt(tr.c).padEnd(5, ' ')} → ${tr.l}`, `data-a="trade" data-k="${k}"`, canPay(tr.c))}</div>`;
@@ -1912,6 +1998,24 @@ function panelHTML(tb) {
     }
     if (IS_DESK) h += `<h4>Fenêtres</h4><div class="row">${btn('▣ Plan du vaisseau', 'data-a="plan"')}${btn('+ Caméra', 'data-a="cam"')}</div>`;
     h += `<div class="row" style="margin-top:4px">${btn('Réinitialiser la partie', 'data-a="reset"')}</div>`;
+  } else if (tb === 'obj') {
+    h += `<h4>Contrats <span class="dim">· payés surtout en pièces ⚒</span></h4>`;
+    S.contracts.forEach((c, i) => {
+      const done = c.p >= c.goal, rc = rerollCost();
+      h += `<div class="row" style="flex-wrap:nowrap"><span style="flex:1;color:${done ? '#7f9' : '#dde'}">${CONTRACTS[c.k].n(c.goal)}</span>` +
+        (done ? btn(`✓ ${fmt(c.rw)}`, `data-a="claim" data-k="${i}"`, true, 'style="color:#7f9"')
+              : `<span class="dim">${Math.floor(c.p)}/${c.goal}</span>${btn('↻', `data-a="reroll" data-k="${i}"`, canPay(rc), `title="Changer de contrat : ${fmt(rc)}"`)}`) + `</div>` +
+        (done ? '' : `<div class="dim" style="margin:-3px 0 2px">récompense ${fmt(c.rw)}</div>`);
+    });
+    h += `<h4 style="margin-top:4px">Recherche <span class="dim">· payée en minerai</span></h4>`;
+    for (const [k, o] of Object.entries(TECH)) {
+      const lv = tl(k), c = techCost(k);
+      h += `<div class="row" style="flex-wrap:nowrap"><span style="flex:1">${o.n} <span style="color:#8fe">${'▮'.repeat(lv)}</span><span class="dim">${'▯'.repeat(TECH_MAX - lv)}</span></span>` +
+        (lv < TECH_MAX ? btn(`▲ ${fmt(c)}`, `data-a="tech" data-k="${k}"`, canPay(c)) : '<span class="dim">max</span>') + `</div>` +
+        `<div class="dim" style="margin:-3px 0 2px">${lv ? '' : 'niv. 1 : '}${o.d(Math.max(1, lv))}</div>`;
+    }
+    let nb = Math.ceil(S.sector / BAL.bossEvery) * BAL.bossEvery; if (nb <= (S.bossDone || 0)) nb = Math.floor(S.bossDone / BAL.bossEvery + 1) * BAL.bossEvery;
+    h += `<div class="dim" style="margin-top:4px">${bossSector() ? '☠ Un vaisseau amiral garde ce secteur.' : `Prochain vaisseau amiral : secteur ${nb}.`} Pirates abattus : ${S.kills || 0}.</div>`;
   } else if (tb === 'fx') {
     h += `<h4>Shader ASCII</h4><div class="row"><span style="width:62px">Finesse</span>${CELLS.map((cs, i) => btn(`${cs[0]}×${cs[1]}`, `data-a="cell" data-k="${i}"`, true, S.cell === i ? 'style="background:#8fe3"' : '')).join('')}</div>`;
     for (const [k, o] of Object.entries(FXOPT))
@@ -1984,6 +2088,7 @@ function ui() {
   if (ROLE !== 'ship') return;
   document.getElementById('bar').classList.toggle('alert', enemies.length > 0 || boarders.length > 0);
   document.querySelector('#bar [data-tab="nav"]').classList.toggle('ev', !!S.event);
+  document.querySelector('#bar [data-tab="obj"]').classList.toggle('ev', contractsDone() > 0);
   document.getElementById('res').innerHTML = resLine();
   if (tab) drop.innerHTML = panelHTML(tab);
 }
@@ -2131,8 +2236,8 @@ function renderPlan() {
   document.getElementById('pres').innerHTML = resLine();
   const tr = T();
   document.getElementById('phead').innerHTML = `${tr.name} <span class="dim">${tr.nod} · secteur ${S.sector} · ${NODES[S.node].n}${S.scene ? ' · ' + S.scene.name : ''}</span>`;
-  const tabs = [['sel', 'SÉLECTION'], ['crew', 'ÉQUIPAGE'], ['mod', 'VAISSEAU'], ['nav', S.event ? 'NAV !' : 'NAV'], ['log', 'JOURNAL'], ['fx', 'FX']];
-  document.getElementById('ptabs').innerHTML = tabs.map(([k, n]) => `<span class="t ${ptab === k ? 'on' : ''}" data-p="${k}" ${k === 'nav' && S.event ? 'style="color:#fc6"' : ''}>${n}</span>`).join('');
+  const tabs = [['sel', 'SÉLECTION'], ['crew', 'ÉQUIPAGE'], ['mod', 'VAISSEAU'], ['nav', S.event ? 'NAV !' : 'NAV'], ['obj', contractsDone() ? 'OBJECTIFS !' : 'OBJECTIFS'], ['log', 'JOURNAL'], ['fx', 'FX']];
+  document.getElementById('ptabs').innerHTML = tabs.map(([k, n]) => `<span class="t ${ptab === k ? 'on' : ''}" data-p="${k}" ${(k === 'nav' && S.event) || (k === 'obj' && contractsDone()) ? 'style="color:#fc6"' : ''}>${n}</span>`).join('');
   const pp = document.getElementById('ppanel'), st = pp.scrollTop;
   pp.innerHTML = (S.event && ptab !== 'nav' ? eventHTML() : '') + panelHTML(ptab); pp.scrollTop = st;
   // schéma : chaque caractère dans sa case, pour garder l'alignement quels que soient les symboles
