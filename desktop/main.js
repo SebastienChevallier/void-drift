@@ -392,6 +392,11 @@ app.whenReady().then(() => {
   powerMonitor.on('resume', () => setTimeout(() => { rescueWindows(); allWindows().forEach(toDesk); }, 2000));
   setInterval(() => allWindows().forEach(toDesk), 5000);
 
+  // test de bout en bout : VD_MAINJS=<fichier> est un scénario exécuté dans ce processus (voir desktop/test/)
+  if (process.env.VD_MAINJS) setTimeout(() => {
+    try { require(path.resolve(process.env.VD_MAINJS))({ app, screen, BrowserWindow, ship: () => ship, plan: () => plan, views, overlays, backs }); }
+    catch (e) { console.error('Scénario :', e); app.quit(); }
+  }, 1000);
   // débogage : VD_EVAL=<js> exécuté dans la fenêtre du vaisseau, puis VD_SHOT=<dossier> capture chaque fenêtre
   if (process.env.VD_SHOT) setTimeout(async () => {
     if (process.env.VD_EVAL) console.log('EVAL', await ship.webContents.executeJavaScript(process.env.VD_EVAL));

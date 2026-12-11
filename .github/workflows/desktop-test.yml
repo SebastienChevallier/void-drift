@@ -1,0 +1,64 @@
+# Test de bout en bout sur un vrai bureau Windows : lance le jeu depuis les sources, le pilote
+# (desktop/test/scenario.js) et capture l'écran entier, icônes comprises. À lancer à la main.
+name: Test du bureau
+
+on:
+  workflow_dispatch:
+
+jobs:
+  desktop:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Dépendances
+        run: npm ci
+
+      - name: Bureau de test (icônes, Explorateur)
+        run: |
+          $desk = [Environment]::GetFolderPath('Desktop')
+          foreach ($n in 'Rapport.txt','Notes.txt','Budget.csv','Photos vacances.txt','Liste courses.txt') { Set-Content -Path (Join-Path $desk $n) -Value 'test' }
+          New-Item -ItemType Directory -Force (Join-Path $desk 'Projets') | Out-Null
+          Get-Process explorer -ErrorAction SilentlyContinue | Format-Table Id, SessionId, MainWindowTitle
+          if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; Start-Sleep 8 }
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::AllScreens | Format-List
+
+      - name: Scénarios
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'test'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $cfg = Join-Path $env:APPDATA 'void-drift'
+          New-Item -ItemType Directory -Force $cfg | Out-Null
+          # capture du bureau avant le lancement (référence)
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $r.Width, $r.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($r.Location, [System.Drawing.Point]::Empty, $r.Size)
+          $bmp.Save((Join-Path $out '00-bureau-avant.png'))
+          foreach ($scene in 'space', 'clear') {
+            $clear = if ($scene -eq 'clear') { 'true' } else { 'false' }
+            Set-Content -Path (Join-Path $cfg 'prefs.json') -Value "{`"autoStartAsked`":true,`"clear`":$clear}"
+            Remove-Item (Join-Path $cfg 'layout.json') -ErrorAction SilentlyContinue
+            $env:VD_MAINJS = (Resolve-Path test/scenario.js).Path
+            $env:VD_OUT = $out
+            $env:VD_SCENE = $scene
+            $p = Start-Process -FilePath 'node_modules\electron\dist\electron.exe' -ArgumentList '.', '--enable-unsafe-swiftshader' -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $out "stdout-$scene.txt") -RedirectStandardError (Join-Path $out "stderr-$scene.txt")
+            if (-not $p.WaitForExit(240000)) { Stop-Process -Id $p.Id -Force; Write-Host "délai dépassé : $scene" }
+            Get-Content (Join-Path $out "log-$scene.txt") -ErrorAction SilentlyContinue
+            Get-Content (Join-Path $out "stdout-$scene.txt") -ErrorAction SilentlyContinue | Select-String 'Fond|TEST|Erreur|Error' | Select-Object -First 40
+          }
+          Get-ChildItem $out
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-bureau
+          path: ${{ runner.temp }}/test
