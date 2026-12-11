@@ -44,7 +44,9 @@ jobs:
           # réduit les fenêtres ouvertes (console du runner) pour voir le bureau
           (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 3
           # ferme la boîte « System Properties » du runner si elle est là
-          Get-Process | Where-Object { $_.MainWindowTitle -eq 'System Properties' } | Stop-Process -Force -ErrorAction SilentlyContinue
+          Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string n); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'
+          function Close-Popups { foreach ($t in 'System Properties') { for ($i = 0; $i -lt 5; $i++) { $h = [W.U]::FindWindow($null, $t); if ($h -eq [IntPtr]::Zero) { break }; [W.U]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null; Start-Sleep 1 } } }
+          Close-Popups
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp = New-Object System.Drawing.Bitmap $r.Width, $r.Height
@@ -52,6 +54,7 @@ jobs:
           $bmp.Save((Join-Path $out '00-bureau-avant.png'))
           foreach ($scene in 'space', 'clear') {
             $clear = if ($scene -eq 'clear') { 'true' } else { 'false' }
+            Close-Popups
             Set-Content -Path (Join-Path $cfg 'prefs.json') -Value "{`"autoStartAsked`":true,`"clear`":$clear}"
             Remove-Item (Join-Path $cfg 'layout.json') -ErrorAction SilentlyContinue
             $env:VD_MAINJS = (Resolve-Path test/scenario.js).Path
