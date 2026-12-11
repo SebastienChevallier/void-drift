@@ -1,0 +1,83 @@
+# Construit l'application Windows à chaque push sur main, la teste, et la publie
+# dans la release « latest » : un lien de téléchargement fixe, toujours à jour.
+name: Windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Dépendances
+        run: npm ci
+
+      - name: Installateur et version portable
+        run: npm run dist
+
+      # Lance la version construite, ouvre le plan et une caméra, capture les trois fenêtres puis quitte.
+      - name: Test de démarrage
+        shell: pwsh
+        run: |
+          $shots = Join-Path $env:RUNNER_TEMP 'shots'
+          New-Item -ItemType Directory -Force $shots | Out-Null
+          $env:VD_SHOT = $shots
+          $env:VD_QUIT = '1'
+          $env:VD_WAIT = '6000'
+          $env:VD_EVAL = "saveT=1e9; window.open('', 'plan'); window.open('', 'newcam'); 'ok'"
+          $env:VD_EVAL2 = "JSON.stringify({ crew: S.crew.length, tier: S.tier, t: Math.round(t) })"
+          $p = Start-Process -FilePath 'dist\win-unpacked\VOID DRIFT.exe' -ArgumentList '--enable-unsafe-swiftshader' -PassThru
+          if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw "L'application ne s'est pas arrêtée à temps." }
+          $n = (Get-ChildItem $shots -Filter *.png).Count
+          Write-Host "Captures : $n"
+          if ($n -lt 3) { throw "Trois fenêtres attendues, $n capturée(s)." }
+
+      - name: Captures du test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: captures
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+
+      - name: Fichiers construits
+        uses: actions/upload-artifact@v4
+        with:
+          name: VOID-DRIFT-windows
+          path: |
+            desktop/dist/VOID-DRIFT-Installer.exe
+            desktop/dist/VOID-DRIFT-Portable.exe
+
+      - name: Publier la release « latest »
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --cleanup-tag --yes 2>$null
+          $notes = "Version construite automatiquement depuis $($env:GITHUB_SHA.Substring(0,7)).`n`n" +
+                   "**VOID-DRIFT-Installer.exe** : double-clic, installation automatique, raccourci sur le bureau, le jeu démarre.`n" +
+                   "**VOID-DRIFT-Portable.exe** : sans installation, se lance directement."
+          gh release create latest dist/VOID-DRIFT-Installer.exe dist/VOID-DRIFT-Portable.exe `
+            --title "VOID//DRIFT (dernière version)" --notes $notes --target $env:GITHUB_SHA --latest

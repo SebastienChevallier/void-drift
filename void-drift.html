@@ -105,6 +105,16 @@ const fx = document.createElement('canvas'); fx.width = W; fx.height = H; const 
 // ---------- WebGL ----------
 const glc = document.getElementById('gl'); glc.width = W; glc.height = H;
 const gl = glc.getContext('webgl2', { antialias: false });
+// Contexte WebGL perdu (pilote graphique réinitialisé, mise à jour, veille) : on sauvegarde et on recharge la page.
+// Garde-fou : au plus 3 rechargements en 10 minutes, pour ne pas boucler sur une machine sans GPU.
+glc.addEventListener('webglcontextlost', e => {
+  e.preventDefault();
+  const now = Date.now(), hist = JSON.parse(sessionStorage.getItem('vdGlReload') || '[]').filter(x => now - x < 600000);
+  if (hist.length >= 3) { console.error('Contexte WebGL perdu à répétition : rechargement abandonné.'); return; }
+  sessionStorage.setItem('vdGlReload', JSON.stringify([...hist, now]));
+  if (typeof save === 'function' && ROLE === 'ship' && saveT < 1e8) save();
+  setTimeout(() => location.reload(), 1500);
+});
 function mkShader(type, src) {
   const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
   if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
@@ -654,6 +664,7 @@ const TRAITS = {
 };
 const SKILLN = { bridge: 'Pilotage', mining: 'Minage', guns: 'Armes', engine: 'Machines', med: 'Médecine', shield: 'Boucliers', galley: 'Culture', refinery: 'Raffinage', workshop: 'Mécanique', repair: 'Réparation' };
 const RESI = { ore: '⛏', scrap: '⚙', fuel: '▲', food: '♣', parts: '⚒' };
+let S = null;   // état de la partie (déclaré tôt : DEF() appelle newCrew() → freeName(), qui le lit)
 const T = () => TIERS[S.tier];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 function freeName() {
@@ -689,13 +700,23 @@ function genChoices() {
   return out;
 }
 
+// équipage de départ : deux membres aux noms distincts
+function twoCrew() { const a = newCrew(1), b = newCrew(0); while (b.name === a.name) b.name = NAMES[Math.random() * NAMES.length | 0]; return [a, b]; }
 const DEF = () => ({
   ore: 20, scrap: 10, fuel: 8, food: 60, parts: 0, o2: 100, hull: 100, sector: 1, waveT: 60, tier: 0, cell: 1,
   rooms: ['mining', 'bridge'], rl: [1, 1], rh: [100, 100], fire: [0, 0], breach: [0, 0],
-  lv: { laser: 1, guns: 1, hull: 1 }, crew: [newCrew(1), newCrew(0)],
+  lv: { laser: 1, guns: 1, hull: 1 }, crew: twoCrew(),
   shield: 0, evT: 150, node: 'calme', next: null, event: null, evName: '', journal: [], cheer: 0, grief: 0, lastSave: Date.now(),
 });
-let S = JSON.parse(localStorage.getItem('voiddrift5') || localStorage.getItem('voiddrift4') || 'null') || DEF();
+// chargement tolérant : sauvegarde principale, puis copie de secours, puis ancienne version, sinon nouvelle partie
+function loadSave() {
+  for (const k of ['voiddrift5', 'voiddrift5.bak', 'voiddrift4']) {
+    try { const v = JSON.parse(localStorage.getItem(k) || 'null'); if (v && Array.isArray(v.crew) && Array.isArray(v.rooms)) return v; }
+    catch (e) { console.warn('Sauvegarde illisible :', k, e); }
+  }
+  return null;
+}
+S = loadSave() || DEF();
 function fitArrays() {
   const n = TIERS[S.tier].slots.length;
   for (const k of ['rl', 'rh', 'fire', 'breach']) {
@@ -1041,10 +1062,10 @@ function triggerEvent() {
 
 // ---------- Progression hors ligne ----------
 function fmtDur(s) { const h = Math.floor(s / 3600), m = Math.round(s % 3600 / 60); return h ? `${h} h ${String(m).padStart(2, '0')}` : `${m} min`; }
-function offline() {
-  if (ROLE !== 'ship' || !S.lastSave) return;
-  const sec = Math.min(4 * 3600, (Date.now() - S.lastSave) / 1000);
-  if (sec < 60) return;
+function offline(sec, why = 'Pendant ton absence') {
+  if (ROLE !== 'ship') return;
+  sec = Math.min(4 * 3600, sec);
+  if (!(sec >= 60)) return;
   // production estimée à 60 % : l'équipage alterne travail et repos
   const P = type => S.crew.filter(cr => working(cr) && S.rooms[cr.room] === type).reduce((s, cr) => s + eff(cr, type) * lvMul(cr.room) * roomOK(cr.room), 0) * 0.6;
   const g = { ore: P('mining') * 2.2 * S.lv.laser * 0.5 * sec };
@@ -1056,9 +1077,9 @@ function offline() {
   S.food = Math.max(0, S.food + g.food); S.fuel += g.fuel; S.parts += g.parts;
   S.crew.forEach(cr => { if (working(cr)) cr.xp[S.rooms[cr.room]] = (cr.xp[S.rooms[cr.room]] || 0) + sec * 0.3; cr.fat = 0; });
   const f = (v, k) => v >= 1 ? `+${Math.floor(v)}${RESI[k]}` : v <= -1 ? `${Math.ceil(v)}${RESI[k]}` : '';
-  log(`Pendant ton absence (${fmtDur(sec)}) : ${[f(g.ore, 'ore'), f(g.fuel, 'fuel'), f(g.food, 'food'), f(g.parts, 'parts')].filter(Boolean).join(' ') || 'rien de neuf'}.`);
+  log(`${why} (${fmtDur(sec)}) : ${[f(g.ore, 'ore'), f(g.fuel, 'fuel'), f(g.food, 'food'), f(g.parts, 'parts')].filter(Boolean).join(' ') || 'rien de neuf'}.`);
 }
-offline();
+if (S.lastSave) offline((Date.now() - S.lastSave) / 1000);
 
 // ---------- Simulation ----------
 function update(dt) {
@@ -1398,7 +1419,7 @@ function doAction(a, d) {
   }
   if (a === 'cell') S.cell = +d.k;
   if (a === 'fx') S.fx[d.k] = +d.v;
-  if (a === 'reset') { localStorage.removeItem('voiddrift5'); localStorage.removeItem('voiddrift4'); saveT = 1e9; location.reload(); }
+  if (a === 'reset') { localStorage.removeItem('voiddrift5'); localStorage.removeItem('voiddrift4'); localStorage.removeItem('voiddrift5.bak'); saveT = 1e9; location.reload(); }
 }
 
 // ---------- Panneaux d'interface (menu déroulant du vaisseau et fenêtre Plan) ----------
@@ -1702,11 +1723,37 @@ addEventListener('keydown', e => { if (e.key === 'r' || e.key === 'R') RAW = !RA
 
 // ---------- Boucle ----------
 if (ROLE === 'ship') log('Systèmes en ligne. Clique sur un astéroïde pour le miner, sur un emplacement libre pour construire.');
-let last = performance.now(), uiT = 0, saveT = 5;
-function save() { S.lastSave = Date.now(); localStorage.setItem('voiddrift5', JSON.stringify(S)); }
+let last = performance.now(), uiT = 0, saveT = 5, bakT = 60;
+function save() {
+  S.lastSave = Date.now();
+  try { localStorage.setItem('voiddrift5', JSON.stringify(S)); } catch (e) { console.error('Sauvegarde impossible :', e); }
+}
 addEventListener('beforeunload', () => { if (ROLE === 'ship' && saveT < 1e8) save(); });
+
+// Simulation à pas fixe (60 pas/s), cadencée par l'horloge murale et non par l'affichage :
+// - le résultat ne dépend plus de la fréquence d'images ;
+// - si les images s'arrêtent (fenêtre masquée, Win+D), un minuteur prend le relais ;
+// - après une mise en veille ou une longue pause, on passe par l'estimation hors ligne.
+const STEP = 1 / 60, MAX_CATCHUP = 5, GAP_OFFLINE = 60;
+let simAcc = 0, simLast = Date.now(), lastFrameAt = Date.now();
+function simTick() {
+  const now = Date.now();
+  let el = (now - simLast) / 1000; simLast = now;
+  if (!(el > 0)) el = 0;                                   // horloge reculée : on ignore
+  if (el > GAP_OFFLINE) { offline(el, 'Pendant la pause'); el = 0; simAcc = 0; }
+  simAcc = Math.min(simAcc + el, MAX_CATCHUP);
+  while (simAcc >= STEP) { update(STEP); simAcc -= STEP; }
+  uiT -= el; if (uiT <= 0) { ui(); uiT = 0.25; }
+  saveT -= el; if (saveT <= 0) { save(); saveT = 5; }
+  bakT -= el; if (bakT <= 0 && saveT < 1e8) { try { localStorage.setItem('voiddrift5.bak', JSON.stringify(S)); } catch {} bakT = 60; }
+}
+if (ROLE === 'ship') setInterval(() => {
+  if (Date.now() - lastFrameAt < 250) return;            // les images tournent : rien à faire
+  simTick(); if (chan) sendSnapshot();
+}, 100);
+
 function frame(now) {
-  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const dt = Math.min(0.1, (now - last) / 1000); last = now; lastFrameAt = Date.now();
   if (ROLE === 'plan') {
     if (snap) { applySnapshot(snap, true); snap = null; }
     planT -= dt; if (planT <= 0) { renderPlan(); planT = 0.12; }
@@ -1714,14 +1761,10 @@ function frame(now) {
   }
   resizeView(); updateCam();
   if (ROLE === 'view') { if (snap) { applySnapshot(snap); snap = null; } }
-  else update(dt);
+  else simTick();
   jx = shake > 0 ? (Math.random() - 0.5) * shake * 10 : 0; jy = shake > 0 ? (Math.random() - 0.5) * shake * 10 : 0;
   drawBg(); drawFx(); draw3D(); renderAscii(); updateTip();
-  if (ROLE === 'ship') {
-    if (chan) sendSnapshot();
-    uiT -= dt; if (uiT <= 0) { ui(); uiT = 0.25; }
-    saveT -= dt; if (saveT <= 0) { save(); saveT = 5; }
-  }
+  if (ROLE === 'ship' && chan) sendSnapshot();
   requestAnimationFrame(frame);
 }
 if (ROLE === 'ship') ui();

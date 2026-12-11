@@ -1,15 +1,40 @@
 {
   "name": "void-drift",
-  "version": "1.0.0",
+  "productName": "VOID DRIFT",
+  "version": "1.1.0",
   "description": "VOID//DRIFT - idle ASCII : le bureau est l espace de jeu, chaque fenetre est une camera",
+  "author": "Sebastien Chevallier",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "electron-builder --win nsis portable --x64 --publish never",
+    "dist:dir": "electron-builder --dir --publish never"
   },
   "devDependencies": {
-    "electron": "^39.0.0"
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.0"
   },
   "dependencies": {
     "koffi": "^3.5.0"
+  },
+  "build": {
+    "appId": "io.github.sebastienchevallier.voiddrift",
+    "productName": "VOID DRIFT",
+    "files": ["main.js", "package.json"],
+    "extraResources": [{ "from": "../void-drift.html", "to": "void-drift.html" }],
+    "asarUnpack": ["node_modules/koffi/**"],
+    "icon": "build/icon.png",
+    "win": { "target": ["nsis", "portable"] },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "VOID DRIFT",
+      "artifactName": "VOID-DRIFT-Installer.${ext}"
+    },
+    "portable": { "artifactName": "VOID-DRIFT-Portable.${ext}" },
+    "linux": { "target": "dir" }
   }
 }

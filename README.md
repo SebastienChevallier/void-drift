@@ -6,16 +6,36 @@ Un vaisseau mine, récupère et se bat, porté par un équipage qui travaille, s
 
 Le rendu est une vraie scène 3D (WebGL2, caméra orthographique d'épaule) convertie en caractères par un shader ASCII : luminance, contours orientés, halo, glitch.
 
-## Démarrage rapide
+## Installer et jouer (Windows)
 
-### Version bureau (Electron, Windows)
+**[⬇ Télécharger VOID-DRIFT-Installer.exe](https://github.com/SebastienChevallier/void-drift/releases/latest/download/VOID-DRIFT-Installer.exe)**
+
+Double-clic sur le fichier : le jeu s'installe sans question, crée un raccourci **VOID DRIFT** sur le bureau et démarre. Ensuite, un clic sur le raccourci suffit.
+
+- Au premier lancement, Windows SmartScreen peut afficher « Windows a protégé votre ordinateur », car l'application n'est pas signée : **Informations complémentaires › Exécuter quand même**. Une seule fois.
+- Le jeu **démarre avec Windows** : désactivable par clic droit sur l'icône de la zone de notification › « Lancer avec Windows ».
+- Sans installation : [VOID-DRIFT-Portable.exe](https://github.com/SebastienChevallier/void-drift/releases/latest/download/VOID-DRIFT-Portable.exe).
+- Désinstaller : Paramètres › Applications › VOID DRIFT. La sauvegarde reste dans `%APPDATA%\void-drift`.
+
+Ces fichiers sont reconstruits et testés automatiquement à chaque modification de `main` (GitHub Actions, workflow `Windows`).
+
+### Fonctionnement en continu
+
+- Un seul exemplaire du jeu tourne à la fois : relancer le raccourci ramène les fenêtres.
+- La simulation avance à pas fixe selon l'horloge, même si les fenêtres ne sont plus dessinées (masquées, Win+D).
+- Après une mise en veille ou une pause de plus d'une minute, la progression est estimée comme pour une absence (jusqu'à 4 h).
+- Si une page plante ou perd son contexte graphique, elle se recharge seule depuis la dernière sauvegarde (toutes les 5 s, avec une copie de secours chaque minute).
+- Une fenêtre restée sur un écran débranché est ramenée sur l'écran principal.
+
+### Développement
 
 Prérequis : [Node.js](https://nodejs.org/) 20 ou plus récent.
 
 ```powershell
 cd desktop
 npm install
-npm start
+npm start          # lancer depuis les sources
+npm run dist       # construire l'installateur et la version portable dans desktop/dist
 ```
 
 Trois fenêtres s'ouvrent au niveau du bureau, juste au-dessus du fond d'écran et sous les autres applications : la fenêtre du **vaisseau**, le **Plan du vaisseau** et, si tu en ajoutes, des **caméras**.
@@ -44,7 +64,10 @@ Ouvre simplement `void-drift.html` dans Chrome ou Edge. Le jeu tourne alors dans
 void-drift.html      le jeu entier : moteur 3D, shader ASCII, simulation, interface
 desktop/
   main.js            processus Electron : fenêtres, niveau bureau, zone de notification
-  package.json       dépendances : electron, koffi (appels à l'API Windows)
+  package.json       dépendances (electron, koffi) et configuration de l'installateur
+  build/             icône de l'application et son générateur
+.github/workflows/
+  windows.yml        construction, test et publication de l'installateur Windows
 docs/
   GAMEPLAY.md        règles et mécaniques détaillées
   ARCHITECTURE.md    fonctionnement technique, synchronisation, débogage
@@ -52,7 +75,7 @@ docs/
 
 ## Sauvegarde
 
-- **Partie :** dans le `localStorage` de la page, sous la clé `voiddrift5`. Une ancienne clé `voiddrift4` est migrée automatiquement.
+- **Partie :** dans le `localStorage` de la page, sous la clé `voiddrift5`, avec une copie de secours `voiddrift5.bak` mise à jour chaque minute. Une ancienne clé `voiddrift4` est migrée automatiquement.
 - **Positions des fenêtres :** dans `%APPDATA%\void-drift\layout.json`.
 - **Progression hors ligne :** jusqu'à 4 h, avec un résumé au retour.
 

@@ -39,6 +39,14 @@ Seule la fenêtre `ship` modifie l'état et sauvegarde.
 
 La fenêtre **Plan** dessine une grille de caractères dans un canvas 2D, chaque caractère dans sa propre case, pour garder l'alignement quels que soient les symboles. Les salles y sont rangées en grille logique : colonnes par position longitudinale, lignes par position latérale.
 
+## Boucle et simulation
+
+- **Simulation à pas fixe** : `simTick()` mesure le temps écoulé avec `Date.now()` et appelle `update(STEP)` (1/60 s) autant de fois que nécessaire, avec un rattrapage limité à 5 s. Le résultat ne dépend donc plus de la fréquence d'images.
+- `simTick()` est appelé par `requestAnimationFrame` dans la fenêtre du vaisseau ; si les images s'arrêtent plus de 250 ms (fenêtre masquée), un `setInterval` de 100 ms prend le relais et continue d'envoyer les instantanés aux autres fenêtres.
+- **Pause longue** (plus de 60 s, typiquement une mise en veille) : au lieu de rattraper pas à pas, `offline(secondes)` estime la production, comme au démarrage.
+- **Sauvegarde** toutes les 5 s, copie de secours `voiddrift5.bak` chaque minute. `loadSave()` essaie la sauvegarde, puis la copie, puis `voiddrift4`, en ignorant une sauvegarde illisible.
+- **Contexte WebGL perdu** : la page sauvegarde puis se recharge (au plus 3 fois en 10 minutes).
+
 ## Niveau bureau (Windows)
 
 `main.js` utilise **koffi** pour appeler `user32.dll`. Il trouve la fenêtre du fond d'écran (`Progman`, éventuellement surmontée de calques `WorkerW`), puis place chaque fenêtre du jeu juste au-dessus avec `SetWindowPos`. L'opération est refaite à chaque prise de focus, déplacement ou redimensionnement.
@@ -58,6 +66,16 @@ Le commutateur `CalculateNativeWinOcclusion` est désactivé : la simulation con
   `migrate()` complète les champs manquants des anciennes sauvegardes.
 - **`%APPDATA%\void-drift\layout.json`**, sous la forme `{ ship, plan, views[] }` : position et taille de chaque fenêtre.
 
+## Application installée
+
+- `desktop/package.json` (champ `build`) configure **electron-builder** : installateur NSIS en un clic (installation par utilisateur, sans droits administrateur, raccourcis bureau et menu Démarrer, lancement à la fin) et version portable.
+- Le jeu est copié dans les ressources (`extraResources`) ; `main.js` le cherche dans `process.resourcesPath` une fois installé, à la racine du dépôt en développement.
+- `koffi` contient une bibliothèque native : il est sorti de l'archive asar (`asarUnpack`).
+- Le dossier de données est fixé à `%APPDATA%\void-drift`, quel que soit le nom du produit, pour garder les sauvegardes existantes.
+- **Instance unique** (`requestSingleInstanceLock`), **lancement avec Windows** (`setLoginItemSettings`, activé au premier lancement de la version installée, réglable dans le menu de l'icône).
+- **Surveillance** : rechargement d'une page dont le rendu a planté, ou figée plus de 10 s ; fenêtres replacées sur un écran visible quand la configuration des écrans change ; niveau bureau réappliqué toutes les 5 s et après une sortie de veille.
+- **GitHub Actions** (`.github/workflows/windows.yml`) : sur `windows-latest`, construit, lance la version construite avec le plan et une caméra, vérifie que les trois fenêtres sont capturées, puis remplace la release `latest`.
+
 ## Débogage
 
 - **Touche `R` :** scène 3D brute, sans shader.
@@ -66,6 +84,7 @@ Le commutateur `CalculateNativeWinOcclusion` est désactivé : la simulation con
   - `VD_WAIT` : attente en millisecondes.
   - `VD_EVAL2` : second script, exécuté après l'attente.
   - `VD_SHOT=<dossier>` : capture PNG de chaque fenêtre.
+  - `VD_QUIT=1` : quitte après les captures (tests automatisés).
 
   Exemple en PowerShell :
 

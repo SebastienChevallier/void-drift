@@ -3,15 +3,25 @@
 // - Fenêtres « caméra » : d'autres vues sur le même espace (icône de la zone de notification
 //   ou onglet NAV > Nouvelle caméra).
 // Les fenêtres vivent au niveau du bureau : juste au-dessus du fond d'écran, sous les applications.
-const { app, BrowserWindow, Tray, Menu, screen, nativeImage } = require('electron');
+const { app, BrowserWindow, Tray, Menu, screen, nativeImage, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
-const GAME = path.join(__dirname, '..', 'void-drift.html');
+// version installée : le jeu est copié dans les ressources ; en développement : à la racine du dépôt
+const GAME = app.isPackaged ? path.join(process.resourcesPath, 'void-drift.html') : path.join(__dirname, '..', 'void-drift.html');
+const PREFS = () => path.join(app.getPath('userData'), 'prefs.json');
 const LAYOUT = () => path.join(app.getPath('userData'), 'layout.json');
 const BAR = 19;
 let ship = null, plan = null, tray = null;
 const views = new Set();
+
+// Dossier de données fixe (sauvegarde, disposition), identique en développement et une fois installé.
+app.setPath('userData', path.join(app.getPath('appData'), 'void-drift'));
+
+// Une seule partie à la fois : un second lancement ramène simplement les fenêtres existantes.
+if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+app.on('second-instance', () => allWindows().forEach(w => { w.showInactive(); toDesk(w); }));
+const allWindows = () => [ship, plan, ...views].filter(w => w && !w.isDestroyed());
 
 // La partie continue même quand une application recouvre entièrement la fenêtre.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
@@ -50,7 +60,24 @@ function defaults() {
   return { ship: { x: wa.x + wa.width - 448, y: wa.y + 8, width: 440, height: 260 + BAR },
     plan: { x: Math.max(wa.x, wa.x + wa.width - 448 - 916), y: wa.y + 8, width: 900, height: 470 }, views: [] };
 }
-function loadLayout() { try { return JSON.parse(fs.readFileSync(LAYOUT(), 'utf8')); } catch { return defaults(); } }
+function loadLayout() {
+  let L; try { L = JSON.parse(fs.readFileSync(LAYOUT(), 'utf8')); } catch { return defaults(); }
+  if (!L || !L.ship) return defaults();
+  const fix = b => b && onScreen(b);
+  return { ship: fix(L.ship), plan: fix(L.plan) || null, views: (L.views || []).map(fix).filter(Boolean) };
+}
+// une fenêtre dont le titre n'est plus sur aucun écran (écran débranché, résolution changée) est ramenée
+function onScreen(b) {
+  const visible = screen.getAllDisplays().some(d => {
+    const a = d.workArea;
+    return b.x + b.width > a.x + 40 && b.x < a.x + a.width - 40 && b.y >= a.y - 5 && b.y < a.y + a.height - 20;
+  });
+  if (visible) return b;
+  const a = screen.getPrimaryDisplay().workArea;
+  const width = Math.min(b.width, a.width), height = Math.min(b.height, a.height);
+  return { x: a.x + Math.max(0, (a.width - width) >> 1), y: a.y + Math.max(0, (a.height - height) >> 1), width, height };
+}
+function rescueWindows() { allWindows().forEach(w => { const b = w.getBounds(), n = onScreen(b); if (n !== b) w.setBounds(n); }); }
 const layoutNow = () => ({ ship: ship.getBounds(), plan: plan && !plan.isDestroyed() ? plan.getBounds() : null, views: [...views].filter(w => !w.isDestroyed()).map(w => w.getBounds()) });
 let saveTimer;
 function saveLayout() {
@@ -75,6 +102,9 @@ function makeWindow(kind, bounds) {
   w.on('focus', () => setTimeout(() => toDesk(w), 30));
   w.on('moved', () => { toDesk(w); saveLayout(); });
   w.on('resized', () => { toDesk(w); saveLayout(); });
+  // si la page plante ou se fige, on la recharge : la partie repart de la dernière sauvegarde (5 s max)
+  w.webContents.on('render-process-gone', (e, d) => { console.error('Rendu perdu :', kind, d.reason); if (!w.isDestroyed()) setTimeout(() => w.reload(), 1000); });
+  w.on('unresponsive', () => setTimeout(() => { if (!w.isDestroyed()) w.webContents.forcefullyCrashRenderer(); }, 10000));
   w.webContents.setWindowOpenHandler(({ frameName }) => { frameName === 'plan' ? openPlan() : newView(); return { action: 'deny' }; });
   if (kind === 'plan') {
     plan = w;
@@ -122,7 +152,31 @@ function icon() {
   return nativeImage.createFromBitmap(buf, { width: s, height: s });
 }
 
+// ---------- Préférences : lancement avec Windows ----------
+function loadPrefs() { try { return JSON.parse(fs.readFileSync(PREFS(), 'utf8')); } catch { return {}; } }
+function savePrefs(p) { try { fs.writeFileSync(PREFS(), JSON.stringify(p)); } catch {} }
+const autoStartSupported = () => app.isPackaged && process.platform === 'win32';
+function setAutoStart(on) { if (autoStartSupported()) app.setLoginItemSettings({ openAtLogin: on }); }
+const autoStartOn = () => autoStartSupported() && app.getLoginItemSettings().openAtLogin;
+
+function buildTrayMenu() {
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Plan du vaisseau', click: () => openPlan() },
+    { label: 'Nouvelle caméra', click: newView },
+    { label: 'Réinitialiser les fenêtres', click: resetLayout },
+    { type: 'separator' },
+    { label: 'Lancer avec Windows', type: 'checkbox', checked: autoStartOn(), enabled: autoStartSupported(),
+      click: m => { setAutoStart(m.checked); buildTrayMenu(); } },
+    { type: 'separator' },
+    { label: 'Quitter', click: () => app.quit() },
+  ]));
+}
+
 app.whenReady().then(() => {
+  // premier lancement de la version installée : le jeu démarre avec Windows (désactivable dans l'icône)
+  const prefs = loadPrefs();
+  if (!prefs.autoStartAsked && autoStartSupported()) { setAutoStart(true); savePrefs({ ...prefs, autoStartAsked: true }); }
+
   const L = loadLayout();
   ship = makeWindow('ship', L.ship);
   for (const b of L.views || []) makeWindow('view', b);
@@ -130,13 +184,14 @@ app.whenReady().then(() => {
 
   tray = new Tray(icon());
   tray.setToolTip('VOID//DRIFT');
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Plan du vaisseau', click: () => openPlan() },
-    { label: 'Nouvelle caméra', click: newView },
-    { label: 'Réinitialiser les fenêtres', click: resetLayout },
-    { type: 'separator' },
-    { label: 'Quitter', click: () => app.quit() },
-  ]));
+  buildTrayMenu();
+  tray.on('click', () => allWindows().forEach(w => { w.showInactive(); toDesk(w); }));
+
+  // longue durée : écrans branchés/débranchés, sortie de veille, redémarrage de l'Explorateur
+  screen.on('display-removed', rescueWindows);
+  screen.on('display-metrics-changed', rescueWindows);
+  powerMonitor.on('resume', () => setTimeout(() => { rescueWindows(); allWindows().forEach(toDesk); }, 2000));
+  setInterval(() => allWindows().forEach(toDesk), 5000);
 
   // débogage : VD_EVAL=<js> exécuté dans la fenêtre du vaisseau, puis VD_SHOT=<dossier> capture chaque fenêtre
   if (process.env.VD_SHOT) setTimeout(async () => {
@@ -149,6 +204,7 @@ app.whenReady().then(() => {
       fs.writeFileSync(path.join(process.env.VD_SHOT, `win${i}.png`), img.toPNG());
       console.log('SHOT', i, JSON.stringify(w.getBounds()));
     }
+    if (process.env.VD_QUIT) app.quit();
   }, 5000);
 });
 app.on('window-all-closed', () => app.quit());
