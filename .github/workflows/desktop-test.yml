@@ -5,6 +5,9 @@ name: Test du bureau
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   desktop:
     runs-on: windows-latest
@@ -62,3 +65,19 @@ jobs:
         with:
           name: test-bureau
           path: ${{ runner.temp }}/test
+
+      - name: Captures sur la branche test-screens
+        if: always()
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'test'
+          $d = Join-Path $env:RUNNER_TEMP 'screens'
+          New-Item -ItemType Directory -Force $d | Out-Null
+          Copy-Item (Join-Path $out '*') $d
+          Set-Location $d
+          git init -q -b test-screens
+          git config user.name 'github-actions'
+          git config user.email 'github-actions@users.noreply.github.com'
+          git add -A
+          git commit -q -m "Captures du run $env:GITHUB_RUN_ID"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" test-screens
