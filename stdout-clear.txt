@@ -1,0 +1,20 @@
+
+TEST écran {"width":1024,"height":768} échelle 1 zone {"x":0,"y":0,"width":1024,"height":720}
+TEST fonds [] calques [{"x":0,"y":0,"width":1024,"height":720}]
+TEST état {"yaw":0,"enemies":[],"wreck":false,"hull":100,"ovWanted":true,"clear":true}
+TEST capture clear-01-demarrage.png
+TEST état {"yaw":0,"enemies":["chasseur(loin)","chasseur(loin)"],"wreck":true,"hull":100,"ovWanted":true,"clear":true}
+TEST capture clear-02-pirates-en-approche.png
+TEST capture clear-03-pirates-plus-pres.png
+TEST clic sur un pirate du calque {"x":739.9247436544792,"y":378.0072907936467,"tirsAvant":0,"tirsApres":1,"recharge":0.53}
+TEST capture clear-04-combat.png
+TEST après déplacement à gauche {"yaw":110,"enemies":["chasseur(loin)","chasseur"],"wreck":true,"hull":100,"ovWanted":true,"clear":true}
+TEST capture clear-05-cap-gauche.png
+TEST après déplacement vers le bas {"yaw":-164,"enemies":["chasseur(loin)","chasseur"],"wreck":false,"hull":100,"ovWanted":true,"clear":true}
+TEST capture clear-06-cap-bas.png
+TEST après 6 s immobile {"yaw":0,"enemies":["chasseur","chasseur"],"wreck":false,"hull":93,"ovWanted":true,"clear":true}
+TEST capture clear-07-cap-repos.png
+TEST capture clear-08-secousse.png
+TEST secousse {"base":[276,248],"pendant":[[276,251],[270,251],[276,251],[278,250],[277,248],[276,247]],"apres":[276,248],"revenue":true}
+TEST redimensionnement {"avant":{"x":276,"y":248,"width":440,"height":279},"apres":{"x":276,"y":248,"width":560,"height":359}}
+TEST capture clear-09-redimensionnee.png
