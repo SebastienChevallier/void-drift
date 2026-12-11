@@ -107,6 +107,7 @@ const FXOPT = {
   decor:  { label: 'Décor',     n: ['complet', 'discret', 'aucun'],            v: [1, 0.5, 0] },
   fond:   { label: 'Fond',      n: ['espace', 'transparent'],                  v: [0, 1] },
   suivi:  { label: 'Suivi',     n: ['fenêtres', 'flèches'],                    v: [1, 0], desk: true },
+  secousse: { label: 'Secousse', n: ['aucune', 'légère', 'forte'],             v: [0, 0.6, 1.2], desk: true },
 };
 // Fond transparent : le fond d'écran du joueur remplace l'espace. Dans l'application de bureau, les fenêtres
 // doivent être créées transparentes : le choix passe par le processus principal (?clear=1) et relance le jeu.
@@ -916,7 +917,7 @@ function migrate() {
   ensureContracts();
 }
 migrate();
-S.fx = Object.assign({ edge: 1, gamma: 1, bloom: 1, scan: 1, glitch: 1, mode: 0, decor: 0, fond: 0, suivi: 0 }, S.fx || {});
+S.fx = Object.assign({ edge: 1, gamma: 1, bloom: 1, scan: 1, glitch: 1, mode: 0, decor: 0, fond: 0, suivi: 0, secousse: 1 }, S.fx || {});
 const hullMax = () => 60 + S.lv.hull * 40 + S.tier * 40;
 const nRooms = type => S.rooms.filter(r => r === type).length;
 const crewCap = () => 2 + 3 * nRooms('quarters');
@@ -1237,6 +1238,7 @@ const rotY = (o, a = shipYaw) => { const c = Math.cos(a), s = Math.sin(a); retur
 const sw = o => add(ship, rotY(o));
 // vitesse de la fenêtre sur le bureau (px/s), lissée, mesurée à chaque image
 function trackWindow(dt) {
+  if (performance.now() < shakeUntil) { lastCam = [camX, camY]; return; }
   if (lastCam && dt > 0) {
     const vx = (camX - lastCam[0]) / dt, vy = (camY - lastCam[1]) / dt, k = Math.min(1, dt * 8);
     winV = [winV[0] + (vx - winV[0]) * k, winV[1] + (vy - winV[1]) * k];
@@ -1554,7 +1556,7 @@ function fire(from, to, dmg, friendly, speedPx, extra = {}) {
 function shipDown() {
   log(`COQUE DÉTRUITE. Retraite d'urgence : ${Math.round(BAL.downLoss * 100)} % de la cargaison est perdue.`);
   for (const k of ['ore', 'scrap', 'fuel', 'food', 'parts']) S[k] = Math.floor(S[k] * (1 - BAL.downLoss));
-  S.hull = hullMax() / 2; enemies = []; bullets = []; boarders = []; S.waveT = BAL.waveAfterDown; glitch = 1; shake = 1;
+  S.hull = hullMax() / 2; enemies = []; bullets = []; boarders = []; S.waveT = BAL.waveAfterDown; glitch = 1; shake = 1; shakeWin(16, 0.9);
   S.fire = S.fire.map(() => 0); S.breach = S.breach.map(() => 0);
   S.crew.forEach(cr => cr.hp = Math.max(1, cr.hp - BAL.downHurt)); S.grief = Math.min(40, S.grief + 15);
   // la retraite ramène un secteur en arrière, dans un espace calme : une partie sans joueur
@@ -1563,10 +1565,11 @@ function shipDown() {
 }
 function hitShip(b) {
   const p = [b.x, b.y, b.z];
-  if (S.shield >= 1) { S.shield -= 1; shieldHit = 0.5; burst(p, '120,200,255', 8, 40); return; }
+  if (S.shield >= 1) { S.shield -= 1; shieldHit = 0.5; burst(p, '120,200,255', 8, 40); shakeWin(1.5, 0.12); return; }
   if (Math.random() < Math.min(0.45, workers('bridge') * 0.12)) { burst(p, '120,200,255', 5); return; }   // esquive du pilote
   const k = b.heavy ? 1.8 : 1, si = b.si;
   S.hull -= (3 + S.sector * 1.5) * k * (1 - 0.1 * tl('blindage')); shake = 0.3; glitch = Math.max(glitch, 0.15);
+  shakeWin(b.heavy ? 7 : 3, b.heavy ? 0.35 : 0.18);
   burst(p, '255,180,60', 14);
   if (si != null && si < S.rh.length) {
     S.rh[si] = Math.max(0, S.rh[si] - 14 * k);
@@ -1580,7 +1583,7 @@ function hitShip(b) {
 function board(n) {
   const tr = T(), R = tr.room, si = Math.random() * tr.slots.length | 0, s = tr.slots[si];
   for (let k = 0; k < n; k++) boarders.push({ pirate: true, id: uid(), slot: si, in: si, hp: 25 + 8 * S.sector, cd: 1.5, x: s.x + (Math.random() - 0.5) * (R.w - 8), y: s.y - R.h, z: s.z + (Math.random() - 0.5) * (R.d - 8), tx: s.x, tz: s.z, face: 0 });
-  log(`ABORDAGE ! ${n} pirates ont pénétré : ${rname(si)}.`); glitch = 0.6; shake = 0.4;
+  log(`ABORDAGE ! ${n} pirates ont pénétré : ${rname(si)}.`); glitch = 0.6; shake = 0.4; shakeWin(6, 0.45);
 }
 // la salle la plus urgente à réparer : feu, puis brèche, puis dégâts
 function worstRoom() {
@@ -1877,7 +1880,7 @@ function update(dt) {
     S.kills = (S.kills || 0) + 1; prog('kill');
     if (e.type === 'amiral') {
       const pa = 5 + S.sector; S.parts += pa; S.bossDone = Math.max(S.bossDone || 0, S.sector); prog('boss');
-      m = `VAISSEAU AMIRAL ABATTU ! +${s}⚙ +${pa}⚒`; S.cheer = Math.min(30, S.cheer + 20); glitch = 1; shake = 0.8;
+      m = `VAISSEAU AMIRAL ABATTU ! +${s}⚙ +${pa}⚒`; S.cheer = Math.min(30, S.cheer + 20); glitch = 1; shake = 0.8; shakeWin(12, 0.9);
       burst([e.x, e.y, e.z], '255,80,40', 90, 120);
     } else if (Math.random() < 0.25) { S.parts += 1; m += ' +1⚒'; }
     burst([e.x, e.y, e.z], '255,130,40', 34, 70); shake = Math.max(shake, 0.2); log(m);
@@ -2027,7 +2030,7 @@ function evolve() {
   boarders = []; layout();
   S.crew.forEach(cr => { cr.room = cr.room >= 0 && map[cr.room] != null ? map[cr.room] : -1; placeCrew(cr); });
   S.hull = hullMax(); S.food += 20; glitch = 1.5; shake = 0.8;
-  log(`REFONTE TERMINÉE : ${next.name}, ${next.nod}.`);
+  log(`REFONTE TERMINÉE : ${next.name}, ${next.nod}.`); shakeWin(8, 0.7);
 }
 function doAction(a, d) {
   const cr = d.i ? crewById(d.i) : null;
@@ -2049,7 +2052,7 @@ function doAction(a, d) {
       S.fuel -= jumpCost(c); S.sector++; prog('jump'); S.node = c.type; S.next = genChoices(); S.scene = null; ensureScene();
       asteroids.forEach(x => freeMesh(x.mesh)); asteroids = []; target = null; wreck = null; glitch = 1.2; shake = 0.6;
       S.waveT = c.type === 'pirate' ? 20 : 40;
-      log(`Saut effectué. Secteur ${S.sector} : ${NODES[c.type].n}.`);
+      log(`Saut effectué. Secteur ${S.sector} : ${NODES[c.type].n}.`); shakeWin(10, 0.5);
       if (c.type === 'signal') triggerEvent();
       if (bossSector()) { S.waveT = Math.min(S.waveT, 30); log(`Un vaisseau amiral pirate garde le secteur ${S.sector}. Préparez-vous !`); }
     }
@@ -2407,14 +2410,16 @@ addEventListener('beforeunload', () => { if (ROLE === 'ship' && saveT < 1e8) sav
 // - si les images s'arrêtent (fenêtre masquée, Win+D), un minuteur prend le relais ;
 // - après une mise en veille ou une longue pause, on passe par l'estimation hors ligne.
 const STEP = 1 / 60, MAX_CATCHUP = 5, GAP_OFFLINE = 60;
-let simAcc = 0, simLast = Date.now(), lastFrameAt = Date.now();
+let simAcc = 0, simLast = Date.now(), lastFrameAt = Date.now(), simCatchup = false;
 function simTick() {
   const now = Date.now();
   let el = (now - simLast) / 1000; simLast = now;
   if (!(el > 0)) el = 0;                                   // horloge reculée : on ignore
   if (el > GAP_OFFLINE) { offline(el, 'Pendant la pause'); el = 0; simAcc = 0; }
   simAcc = Math.min(simAcc + el, MAX_CATCHUP);
+  simCatchup = simAcc > 0.5;   // rattrapage (fenêtre masquée, veille) : pas de secousse pour ces impacts
   while (simAcc >= STEP) { update(STEP); simAcc -= STEP; }
+  simCatchup = false;
   uiT -= el; if (uiT <= 0) { ui(); uiT = 0.25; }
   saveT -= el; if (saveT <= 0) { save(); saveT = 5; }
   bakT -= el; if (bakT <= 0 && saveT < 1e8) { try { localStorage.setItem('voiddrift5.bak', JSON.stringify(S)); } catch {} bakT = 60; }
@@ -2426,6 +2431,16 @@ if (ROLE === 'ship') setInterval(() => {
 
 // Fenêtres de suivi (application de bureau) : les objets hors de la fenêtre du vaisseau sont regroupés
 // et le processus principal place une petite fenêtre sur chaque groupe, qui le suit sur le bureau.
+// Secousse (application de bureau) : la fenêtre du vaisseau tremble réellement sur le bureau.
+// Le processus principal la déplace puis la remet en place ; pendant ce temps, ces déplacements
+// ne doivent pas être pris pour un déplacement de la fenêtre par le joueur (cap du vaisseau).
+let shakeUntil = 0;
+function shakeWin(a, d) {
+  if (ROLE !== 'ship' || !window.vd || simCatchup || document.hidden) return;
+  const k = FXOPT.secousse.v[S.fx.secousse] || 0; if (!k) return;
+  shakeUntil = Math.max(shakeUntil, performance.now() + (d + 0.2) * 1000);
+  window.vd.send('shake', { a: a * k, d });
+}
 let trackT = 0, trackLast = '';
 function sendTrackers(dt) {
   if (ROLE !== 'ship' || !window.vd) return;

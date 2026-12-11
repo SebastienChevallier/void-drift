@@ -48,6 +48,7 @@ Ouvre simplement `void-drift.html` dans Chrome ou Edge. Le jeu tourne alors dans
 
 - **Déplacer la fenêtre du vaisseau** le fait pivoter dans la direction du mouvement ; l'espace défile alors à l'opposé. Immobile quelques secondes, il revient à son cap de repos.
 - **Pirates et épaves arrivent de loin** sur le bureau : une petite fenêtre de suivi s'ouvre sur eux et les accompagne jusqu'au vaisseau, puis se referme. Des repères clignotent au bord de la fenêtre du vaisseau pour tout ce qui approche hors champ. Réglage FX › Suivi : fenêtres ou seulement les repères.
+- **Secousse** (FX › Secousse : aucune, légère, forte) : la fenêtre du vaisseau tremble sur le bureau quand il encaisse un tir (plus fort pour un tir lourd), lors d'un abordage, d'un saut, d'une refonte, de la destruction d'un amiral ou de la coque. Elle revient ensuite exactement à sa place ; l'attraper pendant une secousse l'arrête.
 - **Fond transparent** (FX › Fond) : l'espace disparaît et le vaisseau flotte directement sur ton fond d'écran. Le jeu se relance pour l'appliquer.
 
 ## Commandes

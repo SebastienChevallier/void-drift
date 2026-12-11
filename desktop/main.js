@@ -81,7 +81,7 @@ function onScreen(b) {
   return { x: a.x + Math.max(0, (a.width - width) >> 1), y: a.y + Math.max(0, (a.height - height) >> 1), width, height };
 }
 function rescueWindows() { allWindows().forEach(w => { const b = w.getBounds(), n = onScreen(b); if (n !== b) w.setBounds(n); }); }
-const layoutNow = () => ({ ship: ship.getBounds(), plan: plan && !plan.isDestroyed() ? plan.getBounds() : null, views: [...views].filter(w => !w.isDestroyed()).map(w => w.getBounds()) });
+const layoutNow = () => ({ ship: shakeJob ? { ...ship.getBounds(), x: shakeJob.base[0], y: shakeJob.base[1] } : ship.getBounds(), plan: plan && !plan.isDestroyed() ? plan.getBounds() : null, views: [...views].filter(w => !w.isDestroyed()).map(w => w.getBounds()) });
 let saveTimer;
 function saveLayout() {
   clearTimeout(saveTimer);
@@ -107,7 +107,7 @@ function makeWindow(kind, bounds) {
   w.once('ready-to-show', () => { w.showInactive(); toDesk(w); });
   // cliquer sur une fenêtre la ramène devant : on la renvoie aussitôt au niveau du bureau
   w.on('focus', () => setTimeout(() => toDesk(w), 30));
-  w.on('moved', () => { toDesk(w); saveLayout(); });
+  w.on('moved', () => { if (w === ship && shakeJob) return; toDesk(w); saveLayout(); });
   w.on('resized', () => { toDesk(w); saveLayout(); });
   // si la page plante ou se fige, on la recharge : la partie repart de la dernière sauvegarde (5 s max)
   w.webContents.on('render-process-gone', (e, d) => { console.error('Rendu perdu :', kind, d.reason); if (!w.isDestroyed()) setTimeout(() => w.reload(), 1000); });
@@ -120,6 +120,8 @@ function makeWindow(kind, bounds) {
     views.add(w);
     w.on('closed', () => { views.delete(w); saveLayout(); });
   } else {
+    // le joueur attrape la fenêtre pendant une secousse : on arrête de la bouger, sans la remettre en place
+    w.on('will-move', () => stopShake(false));
     w.on('close', () => { try { fs.writeFileSync(LAYOUT(), JSON.stringify(layoutNow())); } catch {} });
     w.on('closed', () => app.quit());
   }
@@ -151,9 +153,45 @@ function updateTrackers(list) {
   }
   for (const [k, w] of trackers) if (!keep.has(k)) { trackers.delete(k); if (!w.isDestroyed()) { w.hide(); trackPool.push(w); } }
 }
+// ---------- Secousse de la fenêtre du vaisseau ----------
+// La fenêtre tremble autour de sa position, avec une amplitude qui décroît, puis y revient exactement.
+// Une secousse plus faible que celle en cours est ignorée ; une plus forte la remplace (même position de base).
+let shakeJob = null;
+function stopShake(restore = true) {
+  if (!shakeJob) return;
+  clearInterval(shakeJob.timer);
+  const { base } = shakeJob; shakeJob = null;
+  if (restore && ship && !ship.isDestroyed()) { ship.setPosition(base[0], base[1]); toDesk(ship); }
+}
+function shakeShip(a, d) {
+  if (!ship || ship.isDestroyed() || !ship.isVisible() || ship.isMinimized()) return;
+  a = Math.min(24, Math.max(0, +a || 0)); d = Math.min(1.5, Math.max(0, +d || 0));
+  if (a < 1 || d <= 0) return;
+  const now = Date.now();
+  if (shakeJob) {
+    const left = shakeJob.a * (1 - Math.min(1, (now - shakeJob.t0) / shakeJob.ms)) ** 2;
+    if (a <= left) return;
+    clearInterval(shakeJob.timer);
+  }
+  const base = shakeJob ? shakeJob.base : ship.getPosition();
+  const job = shakeJob = { a, ms: d * 1000, t0: now, base, last: base };
+  job.timer = setInterval(() => {
+    if (!ship || ship.isDestroyed()) { clearInterval(job.timer); shakeJob = null; return; }
+    const cur = ship.getPosition();
+    // déplacée par quelqu'un d'autre (tolérance : arrondis de la mise à l'échelle) : on abandonne
+    if (Math.abs(cur[0] - job.last[0]) > 2 || Math.abs(cur[1] - job.last[1]) > 2) return stopShake(false);
+    const k = (Date.now() - job.t0) / job.ms;
+    if (k >= 1) return stopShake(true);
+    const amp = job.a * (1 - k) ** 2;
+    const x = Math.round(base[0] + (Math.random() * 2 - 1) * amp), y = Math.round(base[1] + (Math.random() * 2 - 1) * amp * 0.7);
+    ship.setPosition(x, y); job.last = [x, y];
+  }, 16);
+}
+
 ipcMain.on('vd', (e, ch, data) => {
   if (!ship || ship.isDestroyed() || e.sender !== ship.webContents) return;   // seule la fenêtre du vaisseau commande
   if (ch === 'track') updateTrackers(data);
+  if (ch === 'shake' && data) shakeShip(data.a, data.d);
   if (ch === 'clear') {
     savePrefs({ ...loadPrefs(), clear: !!data });
     try { fs.writeFileSync(LAYOUT(), JSON.stringify(layoutNow())); } catch {}
