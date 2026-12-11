@@ -61,6 +61,11 @@
   /* calque du bureau : la vue seule, plein écran, transparente ; étiquettes des objets en approche */
   .overlay #bar{display:none}.overlay #view{height:100vh;cursor:default}body.overlay,.overlay #ov{background:transparent!important;box-shadow:none!important}
   .otag{position:absolute;color:#fc6;font-size:10px;text-shadow:0 0 3px #000,0 0 3px #000;pointer-events:none;white-space:nowrap;transform:translate(-50%,0)}
+  /* poignées de redimensionnement (application de bureau) : bord droit, bord bas, coin */
+  .grip{position:fixed;z-index:6;-webkit-app-region:no-drag}
+  .grip.r{top:19px;right:0;bottom:0;width:5px;cursor:ew-resize}.grip.b{left:0;right:0;bottom:0;height:5px;cursor:ns-resize}
+  .grip.c{right:0;bottom:0;width:14px;height:14px;cursor:nwse-resize;color:#8fe6;font-size:10px;line-height:14px;text-align:right}
+  .grip.c:hover{color:#8fe}
   #toast{position:absolute;left:5px;bottom:3px;color:#cfe;font-size:10px;text-shadow:0 0 3px #000,0 0 3px #000;transition:opacity .8s;pointer-events:none;opacity:0;max-width:430px}
 </style>
 </head>
@@ -93,6 +98,8 @@ const ROLE = QS.has('plan') ? 'plan' : QS.has('view') ? 'view' : 'ship';
 // calque du bureau (application de bureau) : une fenêtre transparente par écran, sous les fenêtres du jeu,
 // que les clics traversent ; elle montre ce qui se trouve hors des fenêtres du jeu
 const OVERLAY = ROLE === 'view' && QS.has('overlay');
+// fond du bureau (fond « espace ») : ciel et astres seulement, rattaché sous les icônes ; sa position est fournie (?cx, ?cy)
+const BGLAYER = OVERLAY && QS.has('bg');
 if (IS_DESK) document.body.classList.add(ROLE === 'plan' ? 'plan' : 'desk');
 if (OVERLAY) document.body.classList.add('overlay');
 let VW = 440, VH = 260; const TAU = Math.PI * 2;
@@ -389,6 +396,7 @@ function updateCam() {
   if (!IS_DESK) return;
   const r = document.getElementById('view').getBoundingClientRect();
   camX = window.screenX + r.left; camY = window.screenY + r.top;
+  if (QS.has('cx')) { camX = +QS.get('cx'); camY = +QS.get('cy'); }
 }
 
 // ---------- Géométrie ----------
@@ -1312,7 +1320,7 @@ function drawFx() {
   f2.setTransform(DPR * LAYER, 0, 0, DPR * LAYER, 0, 0); f2.clearRect(0, 0, VW, VH);
   f2.globalCompositeOperation = 'lighter'; f2.lineCap = 'round';
   if (!OVERLAY) drawShipFx(); else if (!isClear()) drawSceneFx();
-  drawFreeFx();
+  if (!BGLAYER) drawFreeFx();
   f2.globalCompositeOperation = 'source-over';
 }
 // effets attachés au vaisseau (absents du calque du bureau)
@@ -1374,10 +1382,10 @@ function draw3D() {
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST); gl.useProgram(P3);
   buildVP(); gl.uniformMatrix4fv(u3.VP, false, VP); gl.uniform3fv(u3.L, LIGHT); gl.uniform3fv(u3.View, VIEWD);
-  for (const a of asteroids) draw(a.mesh, a.x, a.y, a.z, a.rot, a.flash > 0 ? [3, 3, 3] : [1, 1, 1]);
-  if (wreck) draw(M.wreck, wreck.x, wreck.y, wreck.z, t * 0.2);
-  if (OVERLAY) {   // le calque ne montre pas le vaisseau : seulement ce qui se déplace sur le bureau
-    for (const e of enemies) draw(e.type === 'amiral' ? M.boss : M.enemy, e.x, e.y, e.z, e.ry, e.flash > 0 ? [3, 3, 3] : ETYPE[e.type || 'chasseur'].tint);
+  if (!BGLAYER) for (const a of asteroids) draw(a.mesh, a.x, a.y, a.z, a.rot, a.flash > 0 ? [3, 3, 3] : [1, 1, 1]);
+  if (wreck && !BGLAYER) draw(M.wreck, wreck.x, wreck.y, wreck.z, t * 0.2);
+  if (OVERLAY) {   // le calque ne montre pas le vaisseau : seulement ce qui se déplace sur le bureau (et le fond, rien)
+    if (!BGLAYER) for (const e of enemies) draw(e.type === 'amiral' ? M.boss : M.enemy, e.x, e.y, e.z, e.ry, e.flash > 0 ? [3, 3, 3] : ETYPE[e.type || 'chasseur'].tint);
     gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return;
   }
   const tr = T(), R = tr.room, alarm = enemies.length || boarders.length ? 0.5 + 0.5 * Math.sin(t * 6) : 0;
@@ -2457,10 +2465,34 @@ function shakeWin(a, d) {
   shakeUntil = Math.max(shakeUntil, performance.now() + (d + 0.2) * 1000);
   window.vd.send('shake', { a: a * k, d });
 }
+// ---------- Poignées de redimensionnement ----------
+// Les fenêtres sans cadre (et surtout transparentes) ne sont pas toujours redimensionnables par leurs bords sous Windows :
+// le jeu dessine ses propres poignées et demande la nouvelle taille au processus principal.
+if (IS_DESK && window.vd && (ROLE === 'ship' || (ROLE === 'view' && !OVERLAY))) {
+  const mk = (c, kx, ky, txt = '') => {
+    const el = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'grip ' + c, textContent: txt }));
+    el.addEventListener('pointerdown', ev => {
+      ev.preventDefault(); ev.stopPropagation(); el.setPointerCapture(ev.pointerId);
+      const sx = ev.screenX, sy = ev.screenY, w0 = window.outerWidth, h0 = window.outerHeight;
+      let size = [w0, h0], raf = 0;
+      const mv = e => {
+        size = [w0 + (e.screenX - sx) * kx, h0 + (e.screenY - sy) * ky];
+        if (!raf) raf = requestAnimationFrame(() => { raf = 0; window.vd.send('resize', { w: size[0], h: size[1] }); });
+      };
+      const up = () => {
+        el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
+        window.vd.send('resize', { w: size[0], h: size[1], done: true });
+      };
+      el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    });
+  };
+  mk('r', 1, 0); mk('b', 0, 1); mk('c', 1, 1, '◢');
+}
+
 // ---------- Calque du bureau ----------
 // Rectangles des fenêtres du jeu (pixels du bureau), envoyés par le processus principal : le calque n'y dessine rien.
 let masks = [], ovIdle = 0, ovSkip = 0, ovHover = false;
-if (OVERLAY && window.vd && window.vd.on) { window.vd.on((ch, d) => { if (ch === 'rects' && Array.isArray(d)) masks = d.slice(0, 8); }); window.vd.send('rects'); }
+if (OVERLAY && !BGLAYER && window.vd && window.vd.on) { window.vd.on((ch, d) => { if (ch === 'rects' && Array.isArray(d)) masks = d.slice(0, 8); }); window.vd.send('rects'); }
 const inMask = (x, y, m = 0) => masks.some(r => x > r.x - m && x < r.x + r.width + m && y > r.y - m && y < r.y + r.height + m);
 // ce qui est visible sur le calque : à l'écran et hors des fenêtres du jeu
 function overlayItems() {
@@ -2494,6 +2526,7 @@ const near2 = (o, r) => { const q = project([o.x, o.y, o.z]); return Math.hypot(
 // le calque est dessiné à 30 images/s au plus ; en fond transparent, plus du tout quand il n'a rien à montrer ;
 // avec le fond « espace », il peint aussi le ciel et les astres sur tout le bureau (20 images/s quand il est vide)
 function overlayFrame(dt) {
+  if (BGLAYER) { if ((ovSkip -= dt) > 0) return false; ovSkip = 1 / 15; return true; }   // le ciel scintille lentement
   overlayHover();
   const items = overlayItems(); overlayTags(items);
   if (!isClear()) { if ((ovSkip -= dt) > 0) return false; ovSkip = items.length ? 1 / 30 : 1 / 20; return true; }

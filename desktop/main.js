@@ -17,6 +17,10 @@ const views = new Set();
 // calques du bureau : une fenêtre transparente par écran, sous les fenêtres du jeu, traversée par les clics
 const overlays = new Map();   // id de l'écran -> fenêtre
 let overlayOn = true;
+// fonds du bureau (fond « espace ») : une fenêtre par écran, derrière les icônes si possible
+const backs = new Map();      // id de l'écran -> fenêtre
+let quitting = false;
+app.on('before-quit', () => { quitting = true; });
 let CLEAR = false;   // fond transparent : lu dans les préférences au démarrage
 
 // Dossier de données fixe (sauvegarde, disposition), identique en développement et une fois installé.
@@ -33,6 +37,7 @@ app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 
 // ---------- Niveau bureau (API Windows via koffi) ----------
 let toDesk = () => {};
+let behindIcons = () => false;   // rattache une fenêtre à la couche située entre le fond d'écran et les icônes
 if (process.platform === 'win32') {
   try {
     const koffi = require('koffi');
@@ -58,7 +63,51 @@ if (process.platform === 'win32') {
     };
     // chaque fenêtre passe juste au-dessus du fond d'écran ; les calques sont replacés en dernier,
     // donc tout en bas : les fenêtres du jeu restent au-dessus d'eux
-    toDesk = w => { rawDesk(w); if (!overlays.size || [...overlays.values()].includes(w)) return; liveOverlays().forEach(rawDesk); };
+    // ordre final, de haut en bas : fenêtres du jeu, calques des objets, fonds non rattachés aux icônes
+    const loose = () => [...backs.values()].filter(w => !w.isDestroyed() && !w.attached);
+    toDesk = w => {
+      if (!w || w.isDestroyed() || w.attached) return;
+      rawDesk(w);
+      if (liveOverlays().includes(w)) { loose().forEach(rawDesk); return; }
+      if (loose().includes(w)) return;
+      liveOverlays().forEach(rawDesk); loose().forEach(rawDesk);
+    };
+
+    // Derrière les icônes : comme les fonds d'écran animés. Le message 0x052C demande à l'Explorateur de créer
+    // un calque WorkerW entre le fond d'écran et les icônes ; la fenêtre y est rattachée (SetParent).
+    const FindWindowExW = u.func('intptr __stdcall FindWindowExW(intptr parent, intptr after, str16 cls, str16 name)');
+    const SendMessageTimeoutW = u.func('intptr __stdcall SendMessageTimeoutW(intptr h, uint msg, uintptr wp, intptr lp, uint flags, uint timeout, void *res)');
+    const SetParent = u.func('intptr __stdcall SetParent(intptr child, intptr parent)');
+    const RECT = koffi.struct('RECT', { left: 'long', top: 'long', right: 'long', bottom: 'long' });
+    const GetWindowRect = u.func('bool __stdcall GetWindowRect(intptr h, _Out_ RECT *r)');
+    const iconLayer = () => {
+      const progman = FindWindowW('Progman', null);
+      if (!progman) return null;
+      SendMessageTimeoutW(progman, 0x052C, 0xD, 0x1, 0, 1000, null);
+      SendMessageTimeoutW(progman, 0x052C, 0, 0, 0, 1000, null);
+      // Windows 11 24H2 et suivants : icônes (SHELLDLL_DefView) et WorkerW sont des enfants de Progman ;
+      // la fenêtre se place dans Progman, juste sous les icônes
+      const defIn = FindWindowExW(progman, 0, 'SHELLDLL_DefView', null);
+      if (defIn && FindWindowExW(progman, 0, 'WorkerW', null)) return { parent: progman, after: defIn };
+      // versions précédentes : le WorkerW visé est la fenêtre de premier niveau qui suit celle des icônes
+      let w = 0;
+      while ((w = FindWindowExW(0, w, 'WorkerW', null))) {
+        if (FindWindowExW(w, 0, 'SHELLDLL_DefView', null)) { const t = FindWindowExW(0, w, 'WorkerW', null); return t ? { parent: t, after: 0 } : null; }
+      }
+      return null;
+    };
+    behindIcons = (w, d) => {
+      try {
+        const L = iconLayer();
+        if (!L) return false;
+        const me = hwndOf(w);
+        if (!SetParent(me, L.parent)) return false;
+        const pr = {}; GetWindowRect(L.parent, pr);
+        const ph = screen.dipToScreenRect(null, d.bounds);   // positions en pixels physiques, relatives au parent
+        SetWindowPos(me, L.after, ph.x - pr.left, ph.y - pr.top, ph.width, ph.height, 0x0010 | 0x0040);   // NOACTIVATE | SHOWWINDOW
+        return true;
+      } catch (e) { console.error('Fond derrière les icônes indisponible :', e.message); return false; }
+    };
   } catch (e) { console.error('Niveau bureau indisponible :', e.message); }
 }
 
@@ -141,12 +190,44 @@ function makeOverlay(d) {
     webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') },
   });
   w.setIgnoreMouseEvents(true, { forward: true });   // les clics vont au bureau, sauf sur un objet du jeu
-  // fond « espace » : le calque peint aussi le ciel sur tout l'écran ; fond transparent : seulement les objets
-  w.loadFile(GAME, { query: CLEAR ? { view: '1', overlay: '1', clear: '1' } : { view: '1', overlay: '1' } });
+  // le calque des objets est toujours transparent : le ciel est peint par le fond, derrière les icônes
+  w.loadFile(GAME, { query: { view: '1', overlay: '1', clear: '1' } });
   w.once('ready-to-show', () => { w.showInactive(); toDesk(w); sendRects(true); });
   w.webContents.on('render-process-gone', () => { if (!w.isDestroyed()) setTimeout(() => w.reload(), 1000); });
   w.on('closed', () => { for (const [k, o] of overlays) if (o === w) overlays.delete(k); });
   return w;
+}
+// fond « espace » d'un écran : ciel et astres seulement, sans souris, derrière les icônes si possible
+// (sinon au niveau du bureau, sous tout le reste, et il masque alors les icônes)
+function makeBack(d) {
+  const w = new BrowserWindow({
+    ...d.bounds, frame: false, resizable: false, movable: false, skipTaskbar: true, focusable: false,
+    maximizable: false, minimizable: false, fullscreenable: false, show: false, hasShadow: false,
+    backgroundColor: '#000000', title: 'VOID//DRIFT · fond',
+    webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') },
+  });
+  w.setIgnoreMouseEvents(true);
+  // position du coin de l'écran sur le bureau : une fenêtre rattachée ne connaît plus sa vraie position
+  w.loadFile(GAME, { query: { view: '1', overlay: '1', bg: '1', cx: String(d.bounds.x), cy: String(d.bounds.y) } });
+  w.once('ready-to-show', () => {
+    w.attached = behindIcons(w, d);
+    console.log('Fond derrière les icônes :', w.attached ? 'oui' : 'non');
+    if (!w.attached) { w.showInactive(); toDesk(w); }
+  });
+  w.webContents.on('render-process-gone', () => { if (!w.isDestroyed()) setTimeout(() => w.reload(), 1000); });
+  // l'Explorateur redémarré détruit la couche des icônes, et la fenêtre avec : on la recrée
+  w.on('closed', () => { for (const [k, o] of backs) if (o === w) backs.delete(k); if (!quitting) setTimeout(syncBacks, 3000); });
+  return w;
+}
+function syncBacks() {
+  if (quitting) return;
+  const ds = CLEAR ? [] : screen.getAllDisplays();
+  for (const [k, w] of backs) {
+    const d = ds.find(x => String(x.id) === k);
+    // écran retiré ou modifié : on recrée la fenêtre (sa position dépend du rattachement)
+    if (!d || w.isDestroyed() || JSON.stringify(w.forBounds) !== JSON.stringify(d.bounds)) { backs.delete(k); if (!w.isDestroyed()) w.destroy(); }
+  }
+  for (const d of ds) if (!backs.has(String(d.id))) { const w = makeBack(d); w.forBounds = d.bounds; backs.set(String(d.id), w); }
 }
 // un calque par écran, recréés quand les écrans changent
 function syncOverlays() {
@@ -212,6 +293,14 @@ ipcMain.on('vd', (e, ch, data) => {
   if (ov) {
     if (ch === 'mouse') ov.setIgnoreMouseEvents(!data, { forward: true });
     if (ch === 'rects') sendRects(true);   // le calque vient de démarrer
+    return;
+  }
+  // poignées de redimensionnement dessinées par le jeu (vaisseau et caméras)
+  if (ch === 'resize' && data) {
+    const w = BrowserWindow.fromWebContents(e.sender);
+    if (!w || (w !== ship && !views.has(w)) || ![data.w, data.h].every(Number.isFinite)) return;
+    w.setSize(Math.max(200, Math.round(data.w)), Math.max(120, Math.round(data.h)));
+    if (data.done) { toDesk(w); saveLayout(); }
     return;
   }
   if (!ship || ship.isDestroyed() || e.sender !== ship.webContents) return;   // seule la fenêtre du vaisseau commande le reste
@@ -295,9 +384,10 @@ app.whenReady().then(() => {
   tray.on('click', () => allWindows().forEach(w => { w.showInactive(); toDesk(w); }));
 
   // longue durée : écrans branchés/débranchés, sortie de veille, redémarrage de l'Explorateur
-  screen.on('display-removed', () => { rescueWindows(); syncOverlays(); });
-  screen.on('display-added', syncOverlays);
-  screen.on('display-metrics-changed', () => { rescueWindows(); syncOverlays(); });
+  screen.on('display-removed', () => { rescueWindows(); syncOverlays(); syncBacks(); });
+  screen.on('display-added', () => { syncOverlays(); syncBacks(); });
+  screen.on('display-metrics-changed', () => { rescueWindows(); syncOverlays(); syncBacks(); });
+  syncBacks();
   setInterval(() => sendRects(false), 50);
   powerMonitor.on('resume', () => setTimeout(() => { rescueWindows(); allWindows().forEach(toDesk); }, 2000));
   setInterval(() => allWindows().forEach(toDesk), 5000);
@@ -307,7 +397,7 @@ app.whenReady().then(() => {
     if (process.env.VD_EVAL) console.log('EVAL', await ship.webContents.executeJavaScript(process.env.VD_EVAL));
     await new Promise(r => setTimeout(r, +(process.env.VD_WAIT || 0)));
     if (process.env.VD_EVAL2) console.log('EVAL2', await ship.webContents.executeJavaScript(process.env.VD_EVAL2));
-    const all = [ship, ...(plan ? [plan] : []), ...views, ...liveOverlays()];
+    const all = [ship, ...(plan ? [plan] : []), ...views, ...liveOverlays(), ...[...backs.values()].filter(w => !w.isDestroyed())];
     for (const [i, w] of all.entries()) {
       const img = await w.webContents.capturePage();
       fs.writeFileSync(path.join(process.env.VD_SHOT, `win${i}.png`), img.toPNG());
