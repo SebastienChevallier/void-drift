@@ -41,6 +41,8 @@ jobs:
           $cfg = Join-Path $env:APPDATA 'void-drift'
           New-Item -ItemType Directory -Force $cfg | Out-Null
           # capture du bureau avant le lancement (référence)
+          # réduit les fenêtres ouvertes (console du runner) pour voir le bureau
+          (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 3
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp = New-Object System.Drawing.Bitmap $r.Width, $r.Height
