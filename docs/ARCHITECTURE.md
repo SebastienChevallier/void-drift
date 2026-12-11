@@ -31,14 +31,15 @@ Seule la fenêtre `ship` modifie l'état et sauvegarde.
 
 ## Rendu
 
-1. **Fond** (canvas 2D) : nébuleuse et étoiles.
+1. **Fond** : la nébuleuse (tuile de 512 px envoyée une fois au GPU, en texture répétée) et les étoiles (une au plus par case de 32 px, tirée par un hachage entier, donc identique sur tous les GPU) sont calculées dans le shader, en coordonnées du bureau (`uCam`). Le canvas 2D de fond ne contient plus que les astres du décor ; il n'est redessiné et renvoyé au GPU que si la vue, la scène ou le réglage de décor changent.
 2. **Scène 3D** (WebGL2, hors écran avec tampon de profondeur et stencil) : maillages construits à la main (`box`, `cylX`, `cylY`, `ell`, `beam`, `extrude` avec earcut). Caméra orthographique d'épaule (`YAW`, `PITCH`).
    - **Salles encastrées :** le plan d'ouverture écrit le stencil. L'intérieur, puis l'équipage, sont dessinés sans test de profondeur, du plus loin au plus proche, puis viennent les liserés dorés.
-3. **Effets** (canvas 2D) : flammes des moteurs, bouclier, feux, brèches, lasers, tirs, particules.
+3. **Effets** (canvas 2D, à mi-résolution comme le fond, renvoyé à chaque image avec `texSubImage2D`) : flammes des moteurs, bouclier, feux, brèches, lasers, tirs, particules.
    - **Décor spatial** (`genScene`, `drawSceneBg`, `drawSceneFx`) : la scène du secteur est générée au saut à partir d'une graine et stockée dans `S.scene`. Les astres ont des positions en pixels du bureau, donc toutes les fenêtres les voient au même endroit. Les planètes sont calculées pixel par pixel (normale de sphère, éclairage diffus, bruit fractal 3D pour les bandes, continents, glace ou fissures de lave, halo d'atmosphère, anneaux) à mi-résolution, une fois par fenêtre, puis mises en cache. Le disque d'accrétion, le pulsar et la comète passent par la couche d'effets (additive) ; la comète et le pulsar sont animés par `Date.now()`, une horloge commune à toutes les fenêtres.
 4. **Shader ASCII, en deux passes :**
    - **Passe « cases »** (`PC`) : rendue dans une cible d'un texel par case de caractère (`ensureCells`). Elle compose les trois couches, fait la moyenne de 4 échantillons, applique le filtre de Sobel sur les 8 cases voisines et choisit le glyphe, la teinte et le halo. Résultat écrit dans deux textures RGBA8 en un seul rendu (MRT) : couleur du glyphe et indice du glyphe, puis halo.
    - **Passe « glyphes »** (`PA`) : plein écran ; chaque pixel lit sa case (`texelFetch`) et le masque du glyphe dans l'atlas. Le glitch décale des lignes entières : il suffit de lire une autre case.
+   - Envoi des couches 2D au GPU, mesuré à 1600×881 : 11 ms → 1,6 ms par image (effets à mi-résolution ; fond seulement quand il change).
    - Avant, tout le travail de la case était refait pour chacun de ses pixels (36 lectures de texture par pixel). Mesuré en rendu logiciel à 1600×881 : 193 ms → 53 ms par image, pour une image identique à l'arrondi 8 bits près (0,001 % des pixels diffèrent de plus de 2/255).
    - Le glyphe dépend de la luminance, ou du contour orienté par un filtre de Sobel. S'y ajoutent couleur, halo, lignes de balayage et glitch. Si un trou noir est en vue (`uBH` : position et rayon), le fond est échantillonné avec une déviation en 1/r (anneau d'Einstein) et assombri à l'intérieur de l'horizon ; le vaisseau et les effets ne sont pas déviés. Réglages dans l'onglet FX.
 
