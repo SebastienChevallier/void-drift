@@ -141,7 +141,8 @@ function makeOverlay(d) {
     webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') },
   });
   w.setIgnoreMouseEvents(true, { forward: true });   // les clics vont au bureau, sauf sur un objet du jeu
-  w.loadFile(GAME, { query: { view: '1', overlay: '1' } });
+  // fond « espace » : le calque peint aussi le ciel sur tout l'écran ; fond transparent : seulement les objets
+  w.loadFile(GAME, { query: CLEAR ? { view: '1', overlay: '1', clear: '1' } : { view: '1', overlay: '1' } });
   w.once('ready-to-show', () => { w.showInactive(); toDesk(w); sendRects(true); });
   w.webContents.on('render-process-gone', () => { if (!w.isDestroyed()) setTimeout(() => w.reload(), 1000); });
   w.on('closed', () => { for (const [k, o] of overlays) if (o === w) overlays.delete(k); });

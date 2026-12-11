@@ -114,7 +114,7 @@ const FXOPT = {
 };
 // Fond transparent : le fond d'écran du joueur remplace l'espace. Dans l'application de bureau, les fenêtres
 // doivent être créées transparentes : le choix passe par le processus principal (?clear=1) et relance le jeu.
-const isClear = () => OVERLAY || (IS_DESK && window.vd ? QS.has('clear') : !!(S && S.fx && S.fx.fond === 1));
+const isClear = () => IS_DESK && window.vd ? QS.has('clear') : !!(S && S.fx && S.fx.fond === 1);
 
 // ---------- Équilibrage ----------
 // Principe : une partie laissée seule sur le bureau survit et accumule lentement des ressources ;
@@ -1311,7 +1311,7 @@ function edgeMark(p, col, sz) {
 function drawFx() {
   f2.setTransform(DPR * LAYER, 0, 0, DPR * LAYER, 0, 0); f2.clearRect(0, 0, VW, VH);
   f2.globalCompositeOperation = 'lighter'; f2.lineCap = 'round';
-  if (!OVERLAY) drawShipFx();
+  if (!OVERLAY) drawShipFx(); else if (!isClear()) drawSceneFx();
   drawFreeFx();
   f2.globalCompositeOperation = 'source-over';
 }
@@ -2491,10 +2491,12 @@ function overlayHover() {
   if (on !== ovHover) { ovHover = on; window.vd && window.vd.send('mouse', on); }
 }
 const near2 = (o, r) => { const q = project([o.x, o.y, o.z]); return Math.hypot(q[0] - mouse.x, q[1] - mouse.y) < r && !inMask(camX + q[0], camY + q[1]); };
-// le calque est dessiné à 30 images/s au plus, et plus du tout quand il n'a rien à montrer
+// le calque est dessiné à 30 images/s au plus ; en fond transparent, plus du tout quand il n'a rien à montrer ;
+// avec le fond « espace », il peint aussi le ciel et les astres sur tout le bureau (20 images/s quand il est vide)
 function overlayFrame(dt) {
   overlayHover();
   const items = overlayItems(); overlayTags(items);
+  if (!isClear()) { if ((ovSkip -= dt) > 0) return false; ovSkip = items.length ? 1 / 30 : 1 / 20; return true; }
   if (!items.length) {
     if (ovIdle === 0) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
     ovIdle = 1; return false;
@@ -2522,7 +2524,7 @@ function frame(now) {
   else simTick();
   if (OVERLAY && !overlayFrame(dt)) { requestAnimationFrame(frame); return; }
   jx = shake > 0 ? (Math.random() - 0.5) * shake * 10 : 0; jy = shake > 0 ? (Math.random() - 0.5) * shake * 10 : 0;
-  if (!OVERLAY) drawBg(); drawFx(); draw3D(); renderAscii(); updateTip();
+  if (!OVERLAY || !isClear()) drawBg(); drawFx(); draw3D(); renderAscii(); updateTip();
   if (ROLE === 'ship' && chan) sendSnapshot();
   syncOverlay();
   requestAnimationFrame(frame);

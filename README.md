@@ -91,7 +91,7 @@ docs/
 - Win+D (« afficher le bureau ») masque aussi les fenêtres du jeu.
 - Cliquer sur une fenêtre la fait passer au premier plan une fraction de seconde, puis elle redescend au niveau du bureau.
 - En fond transparent, les zones vides de la fenêtre interceptent quand même les clics (on ne clique pas « à travers » sur le bureau).
-- Le calque est dessiné à 30 images/s au plus, en plein écran, et pas du tout quand rien ne se trouve hors des fenêtres du jeu.
+- Avec le fond « espace », le calque peint le ciel et les astres sur **tout le bureau** (20 à 30 images/s en continu) : il recouvre alors les icônes du bureau, même si les clics les atteignent toujours. En fond transparent, il ne dessine que les objets, et rien du tout quand il n'y en a pas hors des fenêtres du jeu.
 - Fond transparent et calque n'ont été testés que sous Linux (rendu logiciel) : sous Windows, le redimensionnement d'une fenêtre transparente reste à vérifier.
 - Le niveau bureau repose sur l'API Windows. Sur macOS et Linux, les fenêtres se comportent comme des fenêtres normales.
 - L'équilibrage est réglé en simulation accélérée (voir docs/GAMEPLAY.md), pas encore sur de vraies parties.

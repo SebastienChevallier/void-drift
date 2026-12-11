@@ -39,7 +39,7 @@ Seule la fenêtre `ship` modifie l'état et sauvegarde.
 - **`rects`** (principal → calque, toutes les 50 ms si ça change, toutes les secondes de toute façon, et à la demande au démarrage) : rectangles des fenêtres du jeu. La passe des glyphes y écrit une couleur nulle (`uMask`), pour ne rien dessiner en double sous une fenêtre transparente.
 - **`mouse`** (calque → principal) : la souris survole-t-elle un objet cliquable ? Le calque capte alors les clics (transmis au vaisseau comme ceux d'une caméra), sinon ils passent au bureau.
 - **`shake`** (vaisseau → principal) : secousse `{ a, d }` ; la fenêtre est déplacée autour de sa position toutes les 16 ms puis remise en place.
-- Le calque n'est dessiné que s'il a quelque chose à montrer hors des fenêtres du jeu (`overlayItems()`), à 30 images/s au plus.
+- Fond « espace » : le calque peint aussi le ciel et les astres (`drawBg`, `drawSceneFx`) sur tout l'écran, à 20 images/s (30 quand des objets passent). Fond transparent (`?clear=1`) : il n'est dessiné que s'il a quelque chose à montrer hors des fenêtres du jeu (`overlayItems()`), à 30 images/s au plus.
 - **`clear`** : fond transparent activé ou non. `main.js` l'enregistre dans `prefs.json` et relance le jeu, car une fenêtre Electron ne peut pas devenir transparente après sa création. Les fenêtres transparentes reçoivent `?clear=1`.
 
 ### Fond transparent
