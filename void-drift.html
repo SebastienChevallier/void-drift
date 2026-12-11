@@ -96,6 +96,7 @@ const FXOPT = {
   scan:   { label: 'Balayage',  n: ['aucun', 'léger', 'fort'],                v: [0.0, 0.1, 0.3] },
   glitch: { label: 'Glitch',    n: ['aucun', 'normal', 'fort'],               v: [0, 1, 2.5] },
   mode:   { label: 'Palette',   n: ['couleur', 'phosphore', 'ambre', 'mono'], v: [0, 1, 2, 3] },
+  decor:  { label: 'Décor',     n: ['complet', 'discret', 'aucun'],            v: [1, 0.5, 0] },
 };
 
 // ---------- Équilibrage ----------
@@ -177,7 +178,7 @@ in vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }`,
 `#version 300 es
 precision highp float;
 uniform sampler2D uScene, uAtlas, uBg, uFx;
-uniform vec2 uRes, uCell; uniform float uTime, uGlitch, uEdge, uGamma, uBloom, uMode, uScan, uRaw;
+uniform vec2 uRes, uCell; uniform vec3 uBH; uniform float uTime, uGlitch, uEdge, uGamma, uBloom, uMode, uScan, uRaw;
 out vec4 o;
 const float RN = ${RAMP.length}.0, NG = ${GLYPHS.length}.0;
 float lum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
@@ -186,7 +187,14 @@ vec3 S(vec2 p){
   vec2 uv = p / uRes;
   vec4 s = texture(uScene, vec2(uv.x, 1.0 - uv.y));
   vec4 f = texture(uFx, uv);
-  return mix(texture(uBg, uv).rgb, s.rgb, s.a) + f.rgb * f.a;
+  // trou noir : le fond est dévié vers l'extérieur (anneau d'Einstein) et l'horizon reste noir
+  vec2 ub = uv; float hole = 1.0;
+  if (uBH.z > 0.0) {
+    vec2 d = p - uBH.xy; float r2 = max(dot(d, d), 1.0), r = sqrt(r2);
+    ub = (p - d * (uBH.z * uBH.z * 2.2 / r2)) / uRes;
+    hole = smoothstep(uBH.z * 0.92, uBH.z * 1.06, r);
+  }
+  return mix(texture(uBg, ub).rgb * hole, s.rgb, s.a) + f.rgb * f.a;
 }
 void main(){
   vec2 frag = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
@@ -710,9 +718,11 @@ const NODES = {
   nebuleuse: { n: 'Nébuleuse ionique', d: 'boucliers coupés, pirates rares' },
   marchand:  { n: 'Comptoir',          d: 'commerce, aucune attaque' },
   signal:    { n: 'Signal inconnu',    d: 'un événement vous attend' },
+  geante:    { n: 'Géante gazeuse',    d: 'écopage d\'hydrogène : carburant au fil du temps' },
+  trounoir:  { n: 'Trou noir',         d: 'astéroïdes attirés, minerai ×1,3, pirates rares' },
 };
 function genChoices() {
-  const pool = ['calme', 'riche', 'riche', 'cimetiere', 'pirate', 'nebuleuse', 'marchand', 'signal', 'signal'];
+  const pool = ['calme', 'riche', 'riche', 'cimetiere', 'pirate', 'nebuleuse', 'marchand', 'signal', 'signal', 'geante', 'geante', 'trounoir'];
   const out = [];
   while (out.length < 3) {
     const ty = pool[Math.random() * pool.length | 0];
@@ -755,7 +765,7 @@ function migrate() {
   if (!S.next) S.next = genChoices();
 }
 migrate();
-S.fx = Object.assign({ edge: 1, gamma: 1, bloom: 1, scan: 1, glitch: 1, mode: 0 }, S.fx || {});
+S.fx = Object.assign({ edge: 1, gamma: 1, bloom: 1, scan: 1, glitch: 1, mode: 0, decor: 0 }, S.fx || {});
 const hullMax = () => 60 + S.lv.hull * 40 + S.tier * 40;
 const nRooms = type => S.rooms.filter(r => r === type).length;
 const crewCap = () => 2 + 3 * nRooms('quarters');
@@ -812,6 +822,258 @@ let nebPat = null;
 const hh = (x, y, k) => { const n = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453; return n - Math.floor(n); };
 const mod = (a, n) => ((a % n) + n) % n;
 
+// ---------- Décor spatial : planètes, trou noir, galaxies, pulsar, comète ----------
+// Chaque secteur a sa scène, générée au saut à partir d'une graine et stockée dans S.scene :
+// toutes les fenêtres la reçoivent avec l'état et la dessinent à l'identique, en coordonnées du bureau.
+// Les sprites sont calculés pixel par pixel (éclairage, bruit fractal) une fois par fenêtre, puis mis en cache.
+const hashStr = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
+const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+function hash3(x, y, z, s) {
+  let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(z | 0, 1440662683) ^ Math.imul(s | 0, 1274126177);
+  h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296;
+}
+function vnoise(x, y, z, s) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), xf = x - xi, yf = y - yi, zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf), w = zf * zf * (3 - 2 * zf), L = (a, b, k) => a + (b - a) * k;
+  const c = (i, j, k) => hash3(xi + i, yi + j, zi + k, s);
+  return L(L(L(c(0, 0, 0), c(1, 0, 0), u), L(c(0, 1, 0), c(1, 1, 0), u), v), L(L(c(0, 0, 1), c(1, 0, 1), u), L(c(0, 1, 1), c(1, 1, 1), u), v), w);
+}
+function fbm(x, y, z, s, oct = 4) { let a = 0.5, f = 1, v = 0; for (let i = 0; i < oct; i++) { v += a * vnoise(x * f, y * f, z * f, s + i * 17); f *= 2.03; a *= 0.5; } return v / (1 - 0.5 ** oct); }
+const hsl = (h, s, l) => { const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)); return [f(0), f(8), f(4)]; };
+const mix3 = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
+
+const BODYN = { gas: 'Géante gazeuse', rock: 'Planète tellurique', ocean: 'Planète océan', ice: 'Monde glacé', lava: 'Monde de lave',
+  moon: 'Lune', blackhole: 'Trou noir', galaxy: 'Galaxie', sun: 'Étoile', pulsar: 'Pulsar' };
+function starName(rng) {
+  const A = ['Ka', 'Vel', 'Or', 'Ty', 'Mar', 'Sel', 'Ix', 'Dra', 'Ner', 'Zo', 'Lun', 'Ae', 'Qua', 'Rho', 'Ves', 'Ul'];
+  const B = ['vor', 'thea', 'an', 'is', 'eron', 'ux', 'ara', 'ion', 'ess', 'ilde', 'ok', 'umbra', 'yne', 'ar'];
+  return A[rng() * A.length | 0] + B[rng() * B.length | 0] + (rng() < 0.4 ? ' ' + ['II', 'III', 'IV', 'b', 'c', 'Prime'][rng() * 6 | 0] : '');
+}
+// Génère la scène d'un secteur. L'astre principal est placé dans le champ de la fenêtre du vaisseau,
+// les autres sont dispersés sur l'écran : déplacer une fenêtre les fait découvrir.
+function genScene(seed, node) {
+  const rng = mulberry(seed), R = (a, b) => a + rng() * (b - a), pick = a => a[rng() * a.length | 0];
+  const area = IS_DESK ? { x: screen.availLeft || 0, y: screen.availTop || 0, w: screen.width || 1920, h: screen.height || 1080 } : { x: camX, y: camY, w: VW, h: VH };
+  const bodies = [], id = k => `${seed}-${k}`;
+  const free = (x, y, r) => bodies.every(b => Math.hypot(b.x - x, b.y - y) > (b.r * (b.ring ? 2.2 : 1.3) + r * 1.3));
+  const place = (r, tries = 30) => { for (let i = 0; i < tries; i++) { const x = R(area.x + r * 0.3, area.x + area.w - r * 0.3), y = R(area.y + r * 0.3, area.y + area.h - r * 0.3); if (free(x, y, r)) return [x, y]; } return null; };
+  const planet = (k, type, r, x, y) => ({ id: id(k), type, r, x, y, hue: R(0, 360), tilt: R(-0.5, 0.5), spin: R(0, TAU), ring: type === 'gas' && rng() < 0.6, bands: R(5, 11), sea: R(0.42, 0.58), name: starName(rng) });
+  // astre principal, selon le type de lieu
+  const heroType = { geante: 'gas', trounoir: 'blackhole', riche: pick(['rock', 'lava']), cimetiere: pick(['lava', 'rock', 'moon']), marchand: 'ocean',
+    nebuleuse: 'pulsar', signal: pick(['pulsar', 'galaxy', 'ice']), pirate: pick(['lava', 'rock']), calme: pick(['gas', 'rock', 'ocean', 'ice']) }[node] || 'rock';
+  const hx = camX + VW * R(0.74, 0.9), hy = camY + VH * R(0.12, 0.3);
+  let hero;
+  if (heroType === 'blackhole') hero = { id: id('h'), type: 'blackhole', r: R(28, 38), x: camX + VW * R(0.12, 0.25), y: camY + VH * R(0.18, 0.3), tilt: R(-0.25, 0.25), name: starName(rng) };
+  else if (heroType === 'pulsar') hero = { id: id('h'), type: 'pulsar', r: 10, x: hx, y: hy, spd: R(1.2, 2.6), name: starName(rng) };
+  else if (heroType === 'galaxy') hero = { id: id('h'), type: 'galaxy', r: R(70, 110), x: hx, y: hy, tilt: R(0, TAU), arms: 2 + (rng() * 2 | 0), name: starName(rng) };
+  else hero = planet('h', heroType, heroType === 'gas' ? Math.min(R(110, 170), VH * 0.62) : heroType === 'moon' ? R(40, 60) : Math.min(R(70, 120), VH * 0.5), hx, hy);
+  bodies.push(hero);
+  if (heroType !== 'blackhole' && heroType !== 'pulsar' && heroType !== 'galaxy' && rng() < 0.6) {    // une lune près de l'astre principal
+    const a = R(0, TAU), d = hero.r * (hero.ring ? 2.5 : 1.6) + 20;
+    bodies.push({ ...planet('m', 'moon', R(10, 22), hero.x + Math.cos(a) * d, hero.y + Math.sin(a) * d * 0.6), ring: false });
+  }
+  // décor lointain dispersé sur l'écran (seulement sur le bureau : le navigateur n'a qu'une petite vue)
+  if (IS_DESK) {
+    const extra = 2 + (rng() * 3 | 0);
+    for (let k = 0; k < extra; k++) {
+      const type = pick(['rock', 'ice', 'ocean', 'lava', 'gas', 'moon', 'galaxy', 'galaxy', 'sun']);
+      const r = type === 'galaxy' ? R(50, 90) : type === 'sun' ? R(18, 28) : type === 'gas' ? R(60, 110) : R(18, 55), p = place(r); if (!p) continue;
+      bodies.push(type === 'galaxy' ? { id: id(k), type, r, x: p[0], y: p[1], tilt: R(0, TAU), arms: 2 + (rng() * 2 | 0), name: starName(rng) }
+        : type === 'sun' ? { id: id(k), type, r, x: p[0], y: p[1], hue: R(20, 60), name: starName(rng) } : planet(k, type, r, p[0], p[1]));
+    }
+    if (rng() < 0.25 && heroType !== 'pulsar') { const p = place(12); if (p) bodies.push({ id: id('p'), type: 'pulsar', r: 8, x: p[0], y: p[1], spd: R(1.2, 2.6), name: starName(rng) }); }
+  }
+  // comète : traverse l'écran pendant 2 à 4 minutes, toutes les 8 à 15 minutes (horloge commune à toutes les fenêtres)
+  const comet = rng() < 0.7 ? { x0: area.x - 120, y0: area.y + R(0, area.h * 0.5), x1: area.x + area.w + 120, y1: area.y + R(area.h * 0.3, area.h), period: R(480, 900), dur: R(120, 240), phase: R(0, 900) } : null;
+  if (comet && rng() < 0.5) { [comet.x0, comet.x1] = [comet.x1, comet.x0]; }
+  return { seed, bodies, comet, name: `${BODYN[hero.type]} ${hero.name}` };
+}
+function ensureScene() { if (!S.scene || S.scene.v !== 1) { S.scene = genScene(hashStr(uid()), S.node); S.scene.v = 1; } }
+
+const spriteCache = new Map();
+const SPR_SCALE = 0.5;   // sprites calculés à mi-résolution : le shader ASCII n'a pas besoin de plus
+const LDIR = nrm([-0.55, -0.45, 0.7]);
+function planetSprite(b) {
+  const rng = mulberry(hashStr(b.id)), ext = b.ring ? 2.3 : 1.2, R = Math.max(4, b.r * SPR_SCALE), half = Math.ceil(R * ext), n = half * 2;
+  const cv = document.createElement('canvas'); cv.width = cv.height = n;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(n, n), D = img.data, sd = hashStr(b.id) & 0xffff;
+  const h = b.hue, pal = {
+    gas: [hsl(h, 0.45, 0.62), hsl(h + 25, 0.5, 0.42), hsl(h - 20, 0.35, 0.78)],
+    rock: [hsl(h, 0.25, 0.45), hsl(h + 30, 0.3, 0.3), hsl(h, 0.15, 0.6)],
+    ocean: [hsl(205 + (h % 30), 0.6, 0.35), hsl(110 + (h % 40), 0.4, 0.38), hsl(40, 0.3, 0.75)],
+    ice: [hsl(195, 0.35, 0.82), hsl(205, 0.45, 0.6), hsl(190, 0.2, 0.95)],
+    lava: [hsl(15, 0.25, 0.12), hsl(20, 0.2, 0.2), hsl(22, 1, 0.55)],
+    moon: [hsl(h, 0.06, 0.55), hsl(h, 0.06, 0.35), hsl(h, 0.05, 0.7)],
+  }[b.type] || [[.5, .5, .5], [.3, .3, .3], [.7, .7, .7]];
+  const atmo = b.type === 'ocean' ? [0.45, 0.7, 1] : b.type === 'gas' ? hsl(h, 0.5, 0.75) : b.type === 'ice' ? [0.7, 0.9, 1] : b.type === 'lava' ? [1, 0.4, 0.15] : null;
+  const ct = Math.cos(b.tilt), st = Math.sin(b.tilt), cs = Math.cos(b.spin), ss = Math.sin(b.spin);
+  const ringCol = hsl(h + 10, 0.25, 0.7);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const px = (x + 0.5 - half) / R, py = (y + 0.5 - half) / R, r2 = px * px + py * py;
+    let col = null, a = 0;
+    if (r2 < 1) {
+      const nz = Math.sqrt(1 - r2), dif = Math.max(0, px * LDIR[0] + py * LDIR[1] + nz * LDIR[2]);
+      // point de la surface, tourné autour de l'axe du globe incliné
+      const ux = px * ct + py * st, uy = -px * st + py * ct, sx = ux * cs + nz * ss, sz = -ux * ss + nz * cs, sy = uy;
+      let c, emis = null;
+      if (b.type === 'gas') {
+        const turb = fbm(sx * 2, sy * 7, sz * 2, sd, 4);
+        const band = 0.5 + 0.5 * Math.sin(sy * b.bands * 1.7 + turb * 5);
+        c = mix3(mix3(pal[1], pal[0], band), pal[2], clamp01((fbm(sx * 5, sy * 14, sz * 5, sd + 9, 3) - 0.62) * 4));
+      } else if (b.type === 'ocean' || b.type === 'rock' || b.type === 'moon') {
+        const e = fbm(sx * 2.2 + 3, sy * 2.2, sz * 2.2, sd, 5);
+        if (b.type === 'ocean') c = e < b.sea ? mix3(pal[0], [0.1, 0.2, 0.45], (b.sea - e) * 3) : Math.abs(sy) > 0.82 ? pal[2] : mix3(pal[1], [0.55, 0.45, 0.3], (e - b.sea) * 3);
+        else c = mix3(pal[1], pal[0], clamp01((e - 0.35) * 2.5));
+        if (b.type !== 'ocean') { const cr = vnoise(sx * 9, sy * 9, sz * 9, sd + 3); if (cr > 0.78) c = mix3(c, pal[1], 0.6); if (cr > 0.74 && cr < 0.78) c = mix3(c, pal[2], 0.5); }
+        if (b.type === 'ocean') { const cl = fbm(sx * 3 + 9, sy * 5, sz * 3, sd + 5, 4); if (cl > 0.58) c = mix3(c, [1, 1, 1], clamp01((cl - 0.58) * 4)); }
+      } else if (b.type === 'ice') {
+        const e = fbm(sx * 3, sy * 3, sz * 3, sd, 5); c = mix3(pal[1], pal[0], clamp01(e * 1.4));
+        if (Math.abs(vnoise(sx * 6, sy * 6, sz * 6, sd + 2) - 0.5) < 0.025) c = mix3(c, [0.25, 0.4, 0.6], 0.7);
+      } else {   // lave : croûte sombre, fissures incandescentes qui ne dépendent pas de l'éclairage
+        const e = fbm(sx * 3, sy * 3, sz * 3, sd, 5); c = mix3(pal[0], pal[1], e);
+        const f = Math.abs(vnoise(sx * 5, sy * 5, sz * 5, sd + 4) - 0.5); if (f < 0.05) emis = mix3(pal[2], [1, 0.85, 0.4], 1 - f / 0.05);
+      }
+      const lit = 0.05 + 1.05 * dif;
+      col = [c[0] * lit, c[1] * lit, c[2] * lit];
+      if (emis) col = [Math.max(col[0], emis[0]), Math.max(col[1], emis[1]), Math.max(col[2], emis[2])];
+      if (atmo) { const rim = Math.pow(1 - nz, 2.5) * (0.25 + 0.9 * dif) * 0.8; col = [col[0] + atmo[0] * rim, col[1] + atmo[1] * rim, col[2] + atmo[2] * rim]; }
+      a = 1;
+    } else if (atmo && r2 < 1.15 * 1.15) {   // halo d'atmosphère, côté éclairé
+      const d = (Math.sqrt(r2) - 1) / 0.15, side = clamp01(0.3 + (px * LDIR[0] + py * LDIR[1]) / Math.sqrt(r2));
+      col = atmo; a = (1 - d) * (1 - d) * 0.45 * side;
+    }
+    if (b.ring) {   // anneaux : la moitié avant passe devant la planète, la moitié arrière derrière
+      const u = px * ct + py * st, v = -px * st + py * ct, rr = Math.hypot(u, v / 0.26);
+      if (rr > 1.35 && rr < 2.2) {
+        const band = 0.5 + 0.5 * Math.sin(rr * 41 + sd) * Math.sin(rr * 13), gap = rr > 1.72 && rr < 1.78 ? 0.1 : 1;
+        let ra = (0.3 + 0.55 * band) * gap * clamp01((rr - 1.35) / 0.08) * clamp01((2.2 - rr) / 0.1);
+        const rc = mix3(ringCol, [1, 1, 1], band * 0.3);
+        if (v > 0) { col = col ? mix3(col, rc, ra) : rc; a = Math.max(a, ra); }
+        else if (!col || a < 1) { col = col ? mix3(rc, col, a) : rc; a = Math.max(a, ra); }
+      }
+    }
+    if (!col) continue;
+    const i = (y * n + x) * 4, br = b.type === 'gas' ? 0.8 : 0.85;
+    D[i] = Math.min(255, col[0] * 255 * br); D[i + 1] = Math.min(255, col[1] * 255 * br); D[i + 2] = Math.min(255, col[2] * 255 * br); D[i + 3] = a * 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return { cv, half: half / SPR_SCALE };
+}
+function galaxySprite(b) {
+  const rng = mulberry(hashStr(b.id)), R = b.r, n = Math.ceil(R * 2.2), cv = document.createElement('canvas'); cv.width = cv.height = n;
+  const g = cv.getContext('2d'), c = n / 2, ct = Math.cos(b.tilt), st = Math.sin(b.tilt);
+  const core = g.createRadialGradient(c, c, 0, c, c, R * 0.35); core.addColorStop(0, 'rgba(255,240,210,.85)'); core.addColorStop(1, 'rgba(255,220,180,0)');
+  g.fillStyle = core; g.fillRect(0, 0, n, n);
+  for (let k = 0; k < 1400; k++) {
+    const arm = k % b.arms, tt = Math.pow(rng(), 0.7), th = arm * TAU / b.arms + tt * 5.2 + (rng() - 0.5) * 0.55, rr = tt * R;
+    const x = Math.cos(th) * rr, y = Math.sin(th) * rr * 0.42, X = c + x * ct - y * st, Y = c + x * st + y * ct;
+    const blue = rng() < 0.3 + tt * 0.5;
+    g.fillStyle = blue ? `rgba(150,190,255,${0.55 * (1 - tt * 0.7)})` : `rgba(255,225,190,${0.6 * (1 - tt * 0.7)})`;
+    g.fillRect(X, Y, rng() < 0.08 ? 2 : 1.2, rng() < 0.08 ? 2 : 1.2);
+  }
+  return { cv, half: n / 2 };
+}
+function sunSprite(b) {
+  const n = Math.ceil(b.r * 10), cv = document.createElement('canvas'); cv.width = cv.height = n;
+  const g = cv.getContext('2d'), c = n / 2, col = hsl(b.hue, 1, 0.7).map(v => v * 255 | 0).join(',');
+  const glow = g.createRadialGradient(c, c, 0, c, c, c);
+  [[0, .6], [0.06, .35], [0.18, .12], [0.4, .035], [0.7, .008], [1, 0]].forEach(([k, a]) => glow.addColorStop(k, `rgba(${col},${a})`));
+  g.fillStyle = glow; g.fillRect(0, 0, n, n);
+  g.fillStyle = 'rgba(255,250,235,.95)'; g.beginPath(); g.arc(c, c, b.r * 0.55, 0, TAU); g.fill();
+  g.lineWidth = 1.5;   // aigrettes qui s'estompent
+  for (const a of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
+    const ex = c + Math.cos(a) * c * 0.45, ey = c + Math.sin(a) * c * 0.45, gr = g.createLinearGradient(c, c, ex, ey);
+    gr.addColorStop(0, `rgba(${col},.45)`); gr.addColorStop(1, `rgba(${col},0)`);
+    g.strokeStyle = gr; g.beginPath(); g.moveTo(c, c); g.lineTo(ex, ey); g.stroke();
+  }
+  return { cv, half: n / 2 };
+}
+// trou noir : disque d'accrétion (dessiné en additif sur la couche d'effets) ; l'horizon noir et la
+// déviation de la lumière du fond sont faits par le shader ASCII
+function diskSprite(b) {
+  const R = b.r * SPR_SCALE, ext = 4.6, half = Math.ceil(R * ext), n = half * 2, cv = document.createElement('canvas'); cv.width = cv.height = n;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(n, n), D = img.data, ct = Math.cos(b.tilt), st = Math.sin(b.tilt), sd = hashStr(b.id) & 0xffff;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const px = (x + 0.5 - half) / R, py = (y + 0.5 - half) / R, u = px * ct + py * st, v = -px * st + py * ct, rho = Math.hypot(px, py);
+    let I = 0, tc = 0;
+    const rr = Math.hypot(u, v / 0.2);
+    if (rr > 1.5 && rr < 4.4 && !(v < 0 && rho < 1.02)) {          // disque (la moitié arrière est cachée par l'horizon)
+      const tt = (rr - 1.5) / 2.9, swirl = 0.65 + 0.35 * fbm(Math.atan2(v / 0.2, u) * 2, rr * 1.5, 0, sd, 3);
+      I = 1.25 * Math.pow(1 - tt, 1.4) * swirl * (1 + 0.65 * (-u / rr)) * clamp01((rr - 1.5) / 0.15); tc = tt;   // effet Doppler : un côté plus brillant
+    }
+    // image déviée de l'arrière du disque, qui passe au-dessus et au-dessous de l'horizon
+    if (rho > 1.0 && rho < 1.9) { const arc = Math.exp(-(((rho - 1.32) / 0.16) ** 2)) * (v < 0 ? 0.95 : 0.35); if (arc > I) { I = arc; tc = 0.15; } }
+    if (rho > 1.0 && rho < 1.12) { I = Math.max(I, 0.9 * (1 - Math.abs(rho - 1.05) / 0.07)); tc = 0; }   // anneau de photons
+    if (I <= 0.01) continue;
+    const c = mix3([1, 0.97, 0.88], tc < 0.4 ? [1, 0.68, 0.28] : [0.85, 0.25, 0.08], clamp01(tc * 1.8)), i = (y * n + x) * 4;
+    D[i] = c[0] * 255; D[i + 1] = c[1] * 255; D[i + 2] = c[2] * 255; D[i + 3] = Math.min(255, I * 255);
+  }
+  ctx.putImageData(img, 0, 0);
+  return { cv, half: half / SPR_SCALE };
+}
+function sprite(b) {
+  let s = spriteCache.get(b.id);
+  if (!s) {
+    s = b.type === 'galaxy' ? galaxySprite(b) : b.type === 'sun' ? sunSprite(b) : b.type === 'blackhole' ? diskSprite(b) : planetSprite(b);
+    spriteCache.set(b.id, s);
+    if (spriteCache.size > 40) spriteCache.delete(spriteCache.keys().next().value);
+  }
+  return s;
+}
+const decorA = () => FXOPT.decor.v[S.fx.decor] ?? 1;
+const onView = (x, y, m) => x - camX > -m && x - camX < VW + m && y - camY > -m && y - camY < VH + m;
+function drawSceneBg() {
+  if (!S.scene || !decorA()) return;
+  b2.save(); b2.globalAlpha = decorA();
+  for (const b of S.scene.bodies) {
+    if (b.type === 'blackhole' || b.type === 'pulsar') continue;
+    const s = sprite(b); if (!onView(b.x, b.y, s.half)) continue;
+    b2.drawImage(s.cv, b.x - s.half - camX, b.y - s.half - camY, s.half * 2, s.half * 2);
+  }
+  b2.restore();
+}
+function drawSceneFx() {
+  if (!S.scene || !decorA()) return;
+  const now = Date.now() / 1000, A = decorA();
+  f2.save(); f2.globalAlpha = A;
+  for (const b of S.scene.bodies) {
+    const x = b.x - camX, y = b.y - camY;
+    if (b.type === 'blackhole') { const s = sprite(b); if (onView(b.x, b.y, s.half)) f2.drawImage(s.cv, x - s.half, y - s.half, s.half * 2, s.half * 2); }
+    else if (b.type === 'pulsar' && onView(b.x, b.y, 160)) {
+      const ang = now * b.spd, pulse = 0.55 + 0.45 * Math.pow(Math.abs(Math.cos(now * b.spd * 4)), 6);
+      for (const s of [1, -1]) {
+        const ex = x + Math.cos(ang) * 150 * s, ey = y + Math.sin(ang) * 150 * s, gr = f2.createLinearGradient(x, y, ex, ey);
+        gr.addColorStop(0, `rgba(170,210,255,${0.6 * pulse})`); gr.addColorStop(1, 'rgba(170,210,255,0)');
+        f2.strokeStyle = gr; f2.lineWidth = 3; f2.beginPath(); f2.moveTo(x, y); f2.lineTo(ex, ey); f2.stroke();
+      }
+      glowAt(x, y, 10 + 8 * pulse, '200,225,255', 0.9);
+    }
+  }
+  const c = S.scene.comet;
+  if (c) {
+    const tau = (now + c.phase) % c.period;
+    if (tau < c.dur) {
+      const k = tau / c.dur, hx = c.x0 + (c.x1 - c.x0) * k - camX, hy = c.y0 + (c.y1 - c.y0) * k - camY;
+      if (hx > -300 && hx < VW + 300 && hy > -300 && hy < VH + 300) {
+        const dl = Math.hypot(c.x1 - c.x0, c.y1 - c.y0), dx = (c.x0 - c.x1) / dl, dy = (c.y0 - c.y1) / dl, L = 140;
+        for (const [w, col, len] of [[7, '140,200,255', L], [3, '230,245,255', L * 0.6]]) {
+          const gr = f2.createLinearGradient(hx, hy, hx + dx * len, hy + dy * len); gr.addColorStop(0, `rgba(${col},.55)`); gr.addColorStop(1, `rgba(${col},0)`);
+          f2.strokeStyle = gr; f2.lineWidth = w; f2.beginPath(); f2.moveTo(hx, hy); f2.lineTo(hx + dx * len + dy * 6, hy + dy * len - dx * 6); f2.stroke();
+        }
+        glowAt(hx, hy, 9, '230,245,255', 0.95);
+      }
+    }
+  }
+  f2.restore();
+}
+// trou noir visible dans cette vue : position et rayon (en pixels du canevas) pour le shader
+function lensUniform() {
+  const b = S.scene && decorA() ? S.scene.bodies.find(q => q.type === 'blackhole') : null;
+  if (!b || !onView(b.x, b.y, b.r * 8)) return [0, 0, 0];
+  return [(b.x - camX) * DPR, (b.y - camY) * DPR, b.r * DPR];
+}
+
 // ---------- Repères monde ----------
 function shipTarget() { const cam = T().cam || [0.5, 0.5, 1]; return unproject(VW * cam[0], VH * cam[1], 0); }
 function layout() {
@@ -839,6 +1101,7 @@ function placeCrew(cr) {
   cr.in = dest; cr.dest = dest;
 }
 resizeView(); updateCam(); layout(); S.crew.forEach(placeCrew);
+if (ROLE === 'ship') ensureScene();
 const turretW = () => add(ship, T().turret);
 const turretTip = () => { const p = turretW(); return [p[0] + Math.cos(turretAng) * 15, p[1] + 3.5, p[2] - Math.sin(turretAng) * 15]; };
 const miningW = () => { const i = S.rooms.indexOf('mining'); const p = i >= 0 ? slotW(i) : add(ship, [T().len / 3, 0, 0]); return [p[0], p[1] + 6, p[2]]; };
@@ -856,6 +1119,7 @@ function drawBg() {
     b2.fillStyle = `rgba(220,230,255,${b * (0.7 + 0.3 * Math.sin(t * 3 + hh(gx, gy, 4) * 6))})`;
     b2.fillRect(gx * G + hh(gx, gy, 1) * G - camX, gy * G + hh(gx, gy, 2) * G - camY, 1.6, 1.6);
   }
+  drawSceneBg();
 }
 function glowAt(x, y, r, col, a = 1) {
   const g = f2.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`);
@@ -864,6 +1128,7 @@ function glowAt(x, y, r, col, a = 1) {
 function drawFx() {
   f2.setTransform(DPR, 0, 0, DPR, 0, 0); f2.clearRect(0, 0, VW, VH);
   f2.globalCompositeOperation = 'lighter'; f2.lineCap = 'round';
+  drawSceneFx();
   const eng = workers('engine');
   for (const e of T().engines) {
     const p0 = add(ship, e.p), len = 18 + Math.random() * 8 + eng * 5;
@@ -965,6 +1230,7 @@ function renderAscii() {
   gl.uniform1f(UA('uEdge'), FXOPT.edge.v[f.edge]); gl.uniform1f(UA('uGamma'), FXOPT.gamma.v[f.gamma]);
   gl.uniform1f(UA('uBloom'), FXOPT.bloom.v[f.bloom]); gl.uniform1f(UA('uMode'), f.mode); gl.uniform1f(UA('uScan'), FXOPT.scan.v[f.scan]);
   gl.uniform1f(UA('uRaw'), RAW ? 1 : 0);
+  gl.uniform3fv(UA('uBH'), lensUniform());
   gl.bindVertexArray(vaoQ); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindVertexArray(null);
 }
 
@@ -1027,7 +1293,7 @@ function shipDown() {
   S.crew.forEach(cr => cr.hp = Math.max(1, cr.hp - BAL.downHurt)); S.grief = Math.min(40, S.grief + 15);
   // la retraite ramène un secteur en arrière, dans un espace calme : une partie sans joueur
   // se stabilise d'elle-même au secteur qu'elle peut tenir
-  if (S.sector > 1) { S.sector--; S.node = 'calme'; S.next = genChoices(); asteroids.forEach(x => freeMesh(x.mesh)); asteroids = []; target = null; log(`Repli au secteur ${S.sector}, en espace calme.`); }
+  if (S.sector > 1) { S.sector--; S.node = 'calme'; S.next = genChoices(); S.scene = null; ensureScene(); asteroids.forEach(x => freeMesh(x.mesh)); asteroids = []; target = null; log(`Repli au secteur ${S.sector}, en espace calme.`); }
 }
 function hitShip(b) {
   const p = [b.x, b.y, b.z];
@@ -1127,6 +1393,7 @@ function offline(sec, why = 'Pendant ton absence') {
   S.ore += g.ore;
   const ro = Math.min(S.ore, P('refinery') * 0.5 * sec); S.ore -= ro; g.fuel = ro * 0.2;
   const ws = Math.min(S.scrap, P('workshop') * 0.4 * sec); S.scrap -= ws; g.parts = ws * 0.12;
+  if (S.node === 'geante') g.fuel += 0.02 * 0.6 * sec;
   S.food = Math.max(0, S.food + g.food); S.fuel += g.fuel; S.parts += g.parts;
   S.crew.forEach(cr => { if (working(cr)) cr.xp[S.rooms[cr.room]] = (cr.xp[S.rooms[cr.room]] || 0) + sec * 0.3; cr.fat = 0; });
   const f = (v, k) => v >= 1 ? `+${Math.floor(v)}${RESI[k]}` : v <= -1 ? `${Math.ceil(v)}${RESI[k]}` : '';
@@ -1237,7 +1504,8 @@ function update(dt) {
   if (S.hull <= 0) shipDown();
 
   // ----- astéroïdes, épaves -----
-  const rich = S.node === 'riche';
+  const rich = S.node === 'riche' || S.node === 'trounoir', oreMul = S.node === 'riche' ? 1.5 : S.node === 'trounoir' ? 1.3 : 1;
+  if (S.node === 'geante') S.fuel += 0.02 * dt;   // écopage d'hydrogène
   astT -= dt; if (astT <= 0 && asteroids.length < (rich ? 6 : 4)) { spawnAsteroid(); astT = (rich ? 2 : 4) + Math.random() * 4; }
   const miners = workers('mining');
   // minage automatique : les mineurs choisissent l'astéroïde visible le plus proche
@@ -1249,7 +1517,7 @@ function update(dt) {
     a.x += a.vx * dt; a.z += a.vz * dt; a.rot += a.vr * dt; a.flash -= dt;
     if (a === target && miners > 0) { a.hp -= miners * 2.5 * S.lv.laser * dt; if (Math.random() < dt * 25) burst([a.x, a.y, a.z], '255,200,90', 1, 30); }
   }
-  for (const a of asteroids.filter(a => a.hp <= 0)) { const gain = Math.round(a.max * 0.9 * (rich ? 1.5 : 1)); S.ore += gain; log(`+${gain}⛏`); burst([a.x, a.y, a.z], '200,160,110', 26, 50); }
+  for (const a of asteroids.filter(a => a.hp <= 0)) { const gain = Math.round(a.max * 0.9 * oreMul); S.ore += gain; log(`+${gain}⛏`); burst([a.x, a.y, a.z], '200,160,110', 26, 50); }
   const gone = (p, m) => { const q = project(p); return q[1] > VH + m || q[0] < -400 || q[0] > VW + 400 || q[1] < -600; };
   for (const a of asteroids) if (a.hp <= 0 || gone([a.x, a.y, a.z], 40)) { a.dead = true; freeMesh(a.mesh); }
   asteroids = asteroids.filter(a => !a.dead);
@@ -1270,7 +1538,7 @@ function update(dt) {
 
   // ----- pirates -----
   if (!enemies.length && S.node !== 'marchand') {
-    S.waveT -= dt * (S.node === 'pirate' ? 1.6 : S.node === 'nebuleuse' ? 0.6 : 1);
+    S.waveT -= dt * (S.node === 'pirate' ? 1.6 : S.node === 'nebuleuse' || S.node === 'trounoir' ? 0.6 : 1);
     if (S.waveT <= 0) { spawnWave(); S.waveT = BAL.waveGap[0] + Math.random() * (BAL.waveGap[1] - BAL.waveGap[0]); }
   }
   const sp0 = project(ship);
@@ -1483,7 +1751,7 @@ function doAction(a, d) {
   if (a === 'jump') {
     const c = S.next[+d.j];
     if (c && S.fuel >= c.cost && canJump()) {
-      S.fuel -= c.cost; S.sector++; S.node = c.type; S.next = genChoices();
+      S.fuel -= c.cost; S.sector++; S.node = c.type; S.next = genChoices(); S.scene = null; ensureScene();
       asteroids.forEach(x => freeMesh(x.mesh)); asteroids = []; target = null; wreck = null; glitch = 1.2; shake = 0.6;
       S.waveT = c.type === 'pirate' ? 20 : 40;
       log(`Saut effectué. Secteur ${S.sector} : ${NODES[c.type].n}.`);
@@ -1543,7 +1811,7 @@ function panelHTML(tb) {
     if (nx) { const ec = EVOLVE[S.tier + 1]; h += `<div class="row" style="margin-top:4px">${btn(`⟁ Refonte : ${nx.name} ${fmt(ec)}`, 'data-a="evolve"', canPay(ec))}</div><div class="dim">${nx.nod} · ${nx.slots.length} salles</div>`; }
     else h += `<div class="dim">Forme ultime atteinte.</div>`;
   } else if (tb === 'nav') {
-    h += `<h4>Secteur ${S.sector} · ${NODES[S.node].n} <span class="dim">· ${NODES[S.node].d}</span></h4>`;
+    h += `<h4>Secteur ${S.sector} · ${NODES[S.node].n} <span class="dim">· ${NODES[S.node].d}</span></h4>` + (S.scene ? `<div class="dim">en vue : ${S.scene.name}</div>` : '');
     const why = !workers('bridge') ? 'pilote au poste requis' : enemies.length || boarders.length ? 'impossible en combat' : '';
     h += `<div class="dim">Prochains sauts${why ? ' · ' + why : ''}</div>`;
     S.next.forEach((c, i) => { h += `<div class="row">${btn(`» ${NODES[c.type].n.padEnd(18, ' ')} ${c.cost}▲`, `data-a="jump" data-j="${i}"`, S.fuel >= c.cost && canJump())}<span class="dim">${NODES[c.type].d}</span></div>`; });
@@ -1772,7 +2040,7 @@ function renderPlan() {
   if (ROLE !== 'plan') return;
   document.getElementById('pres').innerHTML = resLine();
   const tr = T();
-  document.getElementById('phead').innerHTML = `${tr.name} <span class="dim">${tr.nod} · secteur ${S.sector} · ${NODES[S.node].n}</span>`;
+  document.getElementById('phead').innerHTML = `${tr.name} <span class="dim">${tr.nod} · secteur ${S.sector} · ${NODES[S.node].n}${S.scene ? ' · ' + S.scene.name : ''}</span>`;
   const tabs = [['sel', 'SÉLECTION'], ['crew', 'ÉQUIPAGE'], ['mod', 'VAISSEAU'], ['nav', S.event ? 'NAV !' : 'NAV'], ['log', 'JOURNAL'], ['fx', 'FX']];
   document.getElementById('ptabs').innerHTML = tabs.map(([k, n]) => `<span class="t ${ptab === k ? 'on' : ''}" data-p="${k}" ${k === 'nav' && S.event ? 'style="color:#fc6"' : ''}>${n}</span>`).join('');
   const pp = document.getElementById('ppanel'), st = pp.scrollTop;

@@ -86,6 +86,9 @@ Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence : un quart de 
   - **Nébuleuse ionique :** boucliers coupés, pirates rares.
   - **Comptoir :** aucune attaque, commerce, recrutement à −40 %.
   - **Signal inconnu :** un événement à l'arrivée.
+  - **Géante gazeuse :** écopage d'hydrogène, le carburant remonte de lui-même (0,02 par seconde).
+  - **Trou noir :** astéroïdes attirés en nombre, minerai ×1,3, pirates rares.
+- **Décor :** chaque secteur a sa propre scène, adaptée au lieu : planète (géante gazeuse à anneaux, tellurique, océan, glacée, volcanique), lune, trou noir, galaxie spirale, soleil lointain, pulsar, comète de passage. L'astre principal apparaît près du vaisseau ; les autres sont dispersés sur le bureau, à découvrir en déplaçant les fenêtres. Son nom s'affiche dans NAV et dans le Plan. Réglage FX › Décor : complet, discret ou aucun.
 - **Événements à choix**, toutes les 2 à 5 minutes hors combat : capsule de survie, vaisseau fantôme, colporteur, micrométéores, fièvre, rançon pirate, anomalie, anniversaire, conteneur. Certains choix exigent une salle active.
 
 ## Évolution du vaisseau
