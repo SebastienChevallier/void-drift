@@ -115,6 +115,7 @@ const FXOPT = {
   glitch: { label: 'Glitch',    n: ['aucun', 'normal', 'fort'],               v: [0, 1, 2.5] },
   mode:   { label: 'Palette',   n: ['couleur', 'phosphore', 'ambre', 'mono'], v: [0, 1, 2, 3] },
   decor:  { label: 'Décor',     n: ['complet', 'discret', 'aucun'],            v: [1, 0.5, 0] },
+  rendu:  { label: 'Rendu',     n: ['matériau', 'filtre'],                     v: [1, 0] },
   fond:   { label: 'Fond',      n: ['espace', 'transparent'],                  v: [0, 1] },
   suivi:  { label: 'Suivi',     n: ['calque', 'flèches'],                      v: [1, 0], desk: true },
   secousse: { label: 'Secousse', n: ['aucune', 'légère', 'forte'],             v: [0, 0.6, 1.2], desk: true },
@@ -186,41 +187,100 @@ function mkProg(vs, fs) {
   gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p;
 }
 
-// --- programme 3D ---
+// --- jeux de glyphes (un seul atlas) ---
+// RAMP / EDGES : filtre du fond ; les autres : matériau ASCII des modèles, un jeu par matière
+const RAMP = ' .,:-=+*o#%@', EDGES = '|/-\\';
+const MSET = { hull: ' .:;+*x%#@', rock: ' .,;o0O8&@', glow: ' .*+xoO@', body: ' .oO@', fire: '^wW' };
+const GLYPHS = RAMP + EDGES + Object.values(MSET).join('');
+const GOFF = {}; { let o = RAMP.length + EDGES.length; for (const k in MSET) { GOFF[k] = o; o += MSET[k].length; } }
+// matière d'un maillage (m.mat) : 0 coque, 1 roche, 2 corps (équipage, pirates)
+const MAT = { hull: 0, rock: 1, body: 2 };
+
+// --- programme 3D : matériau ASCII ---
+// Chaque fragment trouve sa case de caractère (même grille que le fond) et y dessine un glyphe choisi d'après
+// SON éclairage, extrapolé au centre de la case (dérivées écran) : une face plane garde un glyphe entier,
+// deux faces qui se rencontrent dans une case la partagent. La couleur reste celle du fragment : plus de détail
+// qu'un filtre qui moyenne la case. Silhouettes : glyphes orientés selon la normale à l'écran.
+// uAscii = 0 : couleur brute (rendu « filtre » : le post-traitement fait les glyphes).
 const P3 = mkProg(`#version 300 es
 in vec3 aP, aN, aC; in float aE;
 uniform mat4 uVP, uM;
-out vec3 vN, vC; out float vE;
-void main(){ vN = mat3(uM) * aN; vC = aC; vE = aE; gl_Position = uVP * uM * vec4(aP, 1.0); }`,
+out vec3 vN, vC, vO; out float vE;
+void main(){ vN = mat3(uM) * aN; vC = aC; vE = aE; vO = aP; gl_Position = uVP * uM * vec4(aP, 1.0); }`,
 `#version 300 es
 precision highp float;
-in vec3 vN, vC; in float vE;
+in vec3 vN, vC, vO; in float vE;
 uniform vec3 uTint, uL, uView; uniform float uEm;
+uniform sampler2D uAtlas; uniform mat4 uVP;
+uniform vec2 uRes, uCell; uniform float uAscii, uTime, uMat, uMode, uGamma, uFire;
 out vec4 o;
+const float NG = ${GLYPHS.length}.0;
+float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float lum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
 void main(){
   vec3 n = normalize(vN);
   float d = max(dot(n, uL), 0.0);
-  float rim = pow(1.0 - abs(dot(n, uView)), 3.0);
+  float facing = abs(dot(n, uView)), rim = pow(1.0 - facing, 3.0);
   vec3 c = vC * uTint;
-  vec3 lit = c * (0.2 + 0.95 * d) + rim * 0.22 * vec3(0.6, 0.75, 1.0);
-  o = vec4(mix(lit, c * 1.5, clamp(vE + uEm, 0.0, 1.0)), 1.0);
+  float emi = clamp(vE + uEm, 0.0, 1.0);
+  vec3 lit = mix(c * (0.2 + 0.95 * d) + rim * 0.22 * vec3(0.6, 0.75, 1.0), c * 1.5, emi);
+  if (uAscii < 0.5) { o = vec4(lit, 1.0); return; }
+  vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  vec2 cell = floor(p / uCell), inC = fract(p / uCell), dc = (cell + 0.5) * uCell - p;
+  float L = lum(lit);
+  float Lc = clamp(L + dFdx(L) * dc.x - dFdy(L) * dc.y, 0.0, 2.0);   // éclairage au centre de la case
+  float g;
+  vec2 ns = (uVP * vec4(n, 0.0)).xy; ns.y = -ns.y;
+  if (facing < 0.28 && length(ns) > 1e-4 && emi < 0.5) {
+    // silhouette : trait orienté le long du bord
+    float a = mod(atan(ns.y, ns.x) + 3.14159265, 3.14159265);
+    g = ${RAMP.length}.0 + mod(floor(a / 0.7853982 + 0.5), 4.0);
+  } else if (uFire > 0.0 && h21(cell + floor(uTime * 9.0)) < uFire) {
+    g = ${GOFF.fire}.0 + floor(h21(cell * 3.1 + floor(uTime * 12.0)) * ${MSET.fire.length}.0);
+    lit = mix(vec3(1.0, 0.45, 0.1), vec3(1.0, 0.85, 0.3), h21(cell + uTime));
+  } else if (emi > 0.5) {
+    // lumières : glyphes qui scintillent
+    float k = clamp(Lc * 0.8, 0.0, 0.999) * ${MSET.glow.length}.0;
+    g = ${GOFF.glow}.0 + min(floor(k + step(0.5, h21(cell + floor(uTime * 6.0))) ), ${MSET.glow.length - 1}.0);
+  } else {
+    float k = clamp(pow(Lc, uGamma) * 1.1, 0.0, 0.999);
+    if (uMat > 1.5) g = ${GOFF.body}.0 + floor(k * ${MSET.body.length}.0);
+    else if (uMat > 0.5) g = ${GOFF.rock}.0 + floor(clamp(k + (h21(cell) - 0.5) * 0.15, 0.0, 0.999) * ${MSET.rock.length}.0);
+    else {
+      // coque : joints de plaques (repère du modèle, ils suivent le vaisseau) et léger tramage par case
+      vec3 q = abs(fract(vO / 9.0) - 0.5);
+      float seam = step(0.44, max(q.x, q.z)) * step(abs(n.y), 0.9) + step(0.45, max(q.x, q.z)) * step(0.9, abs(n.y));
+      k = clamp(k + (h21(cell) - 0.5) * 0.14 - seam * 0.3, 0.0, 0.999);
+      g = ${GOFF.hull}.0 + max(1.0, floor(k * ${MSET.hull.length}.0));
+    }
+  }
+  float m = texture(uAtlas, vec2((g + inC.x) / NG, inC.y)).r;
+  vec3 tint = lit / max(max(lit.r, max(lit.g, lit.b)), 1e-3);
+  if (uMode > 0.5 && uMode < 1.5) tint = vec3(0.35, 1.0, 0.55);
+  else if (uMode > 1.5 && uMode < 2.5) tint = vec3(1.0, 0.7, 0.25);
+  else if (uMode > 2.5) tint = vec3(0.92);
+  float bright = clamp(0.35 + Lc * 1.6, 0.0, 1.0);
+  // fond de case sombre, de la couleur de la surface : le modèle reste plein, sans trous entre les lignes
+  vec3 under = (uMode > 0.5 ? tint * L : lit) * 0.16;
+  o = vec4(tint * bright * m + under, 1.0);
 }`);
 const L3 = { aP: gl.getAttribLocation(P3, 'aP'), aN: gl.getAttribLocation(P3, 'aN'), aC: gl.getAttribLocation(P3, 'aC'), aE: gl.getAttribLocation(P3, 'aE') };
 const U3 = n => gl.getUniformLocation(P3, n);
-const u3 = { VP: U3('uVP'), M: U3('uM'), Tint: U3('uTint'), L: U3('uL'), View: U3('uView'), Em: U3('uEm') };
+const u3 = { VP: U3('uVP'), M: U3('uM'), Tint: U3('uTint'), L: U3('uL'), View: U3('uView'), Em: U3('uEm'),
+  Atlas: U3('uAtlas'), Res: U3('uRes'), Cell: U3('uCell'), Ascii: U3('uAscii'), Time: U3('uTime'), Mat: U3('uMat'),
+  Mode: U3('uMode'), Gamma: U3('uGamma'), Fire: U3('uFire') };
 
 // --- programme ASCII, en deux passes ---
 // 1) « cases » : une petite cible avec un texel par case de caractère. Moyenne des couleurs, contours (Sobel),
 //    glyphe, teinte et halo y sont calculés une seule fois par case, dans deux textures (rendu multiple).
 // 2) « glyphes » : plein écran ; chaque pixel lit sa case (texelFetch) et le masque du glyphe dans l'atlas.
 //    Le décalage de lignes du glitch revient à lire une autre case : rien à recalculer.
-const RAMP = ' .,:-=+*o#%@', EDGES = '|/-\\', GLYPHS = RAMP + EDGES;
 const QUAD_VS = `#version 300 es
 layout(location = 0) in vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }`;
 // échantillonnage des trois couches (fond dévié par un éventuel trou noir, scène 3D, effets)
 const GLSL_SAMPLE = `
 uniform sampler2D uScene, uBg, uFx, uNeb;
-uniform vec2 uRes, uCell, uCam; uniform vec3 uBH; uniform float uDpr, uTime, uClear;
+uniform vec2 uRes, uCell, uCam; uniform vec3 uBH; uniform float uDpr, uTime, uClear, uMatR;
 float lum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 // hachage entier : même résultat sur tous les GPU, donc mêmes étoiles dans toutes les fenêtres
@@ -244,7 +304,7 @@ vec3 sky(vec2 w){
 }
 vec3 S(vec2 p){
   vec2 uv = p / uRes;
-  vec4 s = texture(uScene, vec2(uv.x, 1.0 - uv.y));
+  vec4 s = uMatR > 0.5 ? vec4(0.0) : texture(uScene, vec2(uv.x, 1.0 - uv.y));   // matériau : les modèles sont déjà en glyphes
   vec4 f = texture(uFx, uv);
   // trou noir : le fond est dévié vers l'extérieur (anneau d'Einstein) et l'horizon reste noir
   vec2 ub = uv; float hole = 1.0;
@@ -286,6 +346,10 @@ void main(){
   float bright = clamp(0.3 + L * 1.7, 0.0, 1.0);
   if (uClear < 0.5 && L < 0.02 && h21(cell + floor(uTime * 7.0)) > 0.9986) { g = 1.0; tint = vec3(0.35, 0.5, 0.55); bright = 0.45; }
   vec3 glyph = tint * bright, glow = (uMode > 0.5 ? tint * L : col) * uBloom;
+  if (uMatR > 0.5) {   // halo des parties lumineuses des modèles
+    vec2 uc = c0 / uRes; vec4 sc = texture(uScene, vec2(uc.x, 1.0 - uc.y));
+    glow += max(sc.rgb - 0.35, 0.0) * sc.a * uBloom * 1.5;
+  }
   if (uGlitch > 0.0 && h21(cell * 1.31 + floor(uTime * 40.0)) > 1.0 - uGlitch * 0.06) { glyph = mix(vec3(1.0, 0.0, 0.9), vec3(0.0, 1.0, 1.0), h21(cell)); glow = vec3(0.0); }
   oGlyph = vec4(glyph, g / 255.0);
   oGlow = vec4(glow, 1.0);
@@ -312,11 +376,20 @@ void main(){
   vec2 inC = fract(f / uCell);
   float m = texture(uAtlas, vec2((floor(A.a * 255.0 + 0.5) + inC.x) / NG, inC.y)).r;
   vec3 outc = A.rgb * m + B;
+  float solid = 0.0;
+  if (uMatR > 0.5) {
+    // modèles déjà rendus en glyphes : on les pose tels quels, sauf là où un effet (tir, explosion) passe devant
+    vec4 sc = texelFetch(uScene, clamp(ivec2(floor(f.x), int(uRes.y) - 1 - int(floor(f.y))), ivec2(0), ivec2(uRes) - 1), 0);
+    float fa = texture(uFx, (vec2(ci) + 0.5) * uCell / uRes).a;
+    outc = mix(outc, mix(sc.rgb + B, outc, clamp(fa * 1.5, 0.0, 1.0)), sc.a);
+    solid = sc.a;
+  }
   outc *= 1.0 - uScan + uScan * sin(frag.y * 3.14159);
   if (uClear > 0.5) {
     // fond transparent (alpha prémultiplié) : une case avec un glyphe garde un fond sombre pour rester lisible
     float a = clamp(max(outc.r, max(outc.g, outc.b)) * 1.5, 0.0, 1.0);
     if (A.a > 0.5 / 255.0) a = max(a, 0.6);
+    a = max(a, solid * 0.9);
     o = vec4(min(outc, vec3(a)), a);
   } else o = vec4(outc, 1.0);
 }`);
@@ -529,7 +602,7 @@ function modelM(x, y, z, ry = 0) {
 }
 function draw(m, x, y, z, ry = 0, tint = [1, 1, 1], em = 0) {
   gl.uniformMatrix4fv(u3.M, false, modelM(x, y, z, ry));
-  gl.uniform3fv(u3.Tint, tint); gl.uniform1f(u3.Em, em);
+  gl.uniform3fv(u3.Tint, tint); gl.uniform1f(u3.Em, em); gl.uniform1f(u3.Mat, m.mat || 0);
   gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.n);
 }
 
@@ -780,8 +853,8 @@ const hullMesh = i => cached('hull' + i, () => { const g = Geo(); TIERS[i].build
 
 // maillages partagés
 const M = {};
-{ let g = Geo(); box(g, 0, 3.4, 0, 3, 4, 2.4, [1, 1, 1]); box(g, 0, 0.8, 0, 2.4, 1.6, 2, hex('#4a4a5a')); M.body = mesh(g);
-  g = Geo(); ell(g, 0, 6.6, 0, 1.6, 1.7, 1.6, hex('#ffd8b0'), 0, 8, 5); M.head = mesh(g);
+{ let g = Geo(); box(g, 0, 3.4, 0, 3, 4, 2.4, [1, 1, 1]); box(g, 0, 0.8, 0, 2.4, 1.6, 2, hex('#4a4a5a')); M.body = mesh(g); M.body.mat = MAT.body;
+  g = Geo(); ell(g, 0, 6.6, 0, 1.6, 1.7, 1.6, hex('#ffd8b0'), 0, 8, 5); M.head = mesh(g); M.head.mat = MAT.body;
   g = Geo(); extrude(g, [[-12, 0], [2, -5], [7, -12], [11, -12], [9, -4], [11, 0], [9, 4], [11, 12], [7, 12], [2, 5]], -1.6, 1.6, hex('#c83a3a'), 0, 0.85, 0.85);
   ell(g, -2, 1.6, 0, 4, 1.6, 2, hex('#9ef'), 0.5, 10, 5); box(g, 10.6, 0, 0, 1, 2.4, 6, hex('#ff9a40'), 1); M.enemy = mesh(g);
   // vaisseau amiral : coque en flèche deux fois plus grande, deux ailerons, passerelle et trois tuyères
@@ -800,7 +873,7 @@ function asteroidMesh(r, v = Math.random() * 100) {
     const k = Math.sin(i * 3.1 + j * 7.7 + v) * 0.5 + 0.5;
     return k > 0.92 ? [hex('#ffa040'), 1] : [mulv(base, 0.6 + 0.5 * k), 0];
   });
-  return mesh(g);
+  return Object.assign(mesh(g), { mat: MAT.rock });
 }
 
 // ---------- État ----------
@@ -930,7 +1003,7 @@ function migrate() {
   ensureContracts();
 }
 migrate();
-S.fx = Object.assign({ edge: 1, gamma: 1, bloom: 1, scan: 1, glitch: 1, mode: 0, decor: 0, fond: 0, suivi: 0, secousse: 1 }, S.fx || {});
+S.fx = Object.assign({ edge: 1, gamma: 1, bloom: 1, scan: 1, glitch: 1, mode: 0, decor: 0, rendu: 0, fond: 0, suivi: 0, secousse: 1 }, S.fx || {});
 const hullMax = () => 60 + S.lv.hull * 40 + S.tier * 40;
 const nRooms = type => S.rooms.filter(r => r === type).length;
 const crewCap = () => 2 + 3 * nRooms('quarters');
@@ -1382,6 +1455,9 @@ function draw3D() {
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST); gl.useProgram(P3);
   buildVP(); gl.uniformMatrix4fv(u3.VP, false, VP); gl.uniform3fv(u3.L, LIGHT); gl.uniform3fv(u3.View, VIEWD);
+  { const cs = CELLS[S.cell]; gl.uniform1i(u3.Atlas, 1); gl.uniform2f(u3.Res, W, H); gl.uniform2f(u3.Cell, cs[0] * DPR, cs[1] * DPR);
+    gl.uniform1f(u3.Ascii, matRender() ? 1 : 0); gl.uniform1f(u3.Time, t); gl.uniform1f(u3.Mode, S.fx.mode);
+    gl.uniform1f(u3.Gamma, FXOPT.gamma.v[S.fx.gamma]); gl.uniform1f(u3.Fire, 0); }
   if (!BGLAYER) for (const a of asteroids) draw(a.mesh, a.x, a.y, a.z, a.rot, a.flash > 0 ? [3, 3, 3] : [1, 1, 1]);
   if (wreck && !BGLAYER) draw(M.wreck, wreck.x, wreck.y, wreck.z, t * 0.2);
   if (OVERLAY) {   // le calque ne montre pas le vaisseau : seulement ce qui se déplace sur le bureau (et le fond, rien)
@@ -1413,8 +1489,10 @@ function draw3D() {
     const p = slotW(i), fy = p[1] - R.h, ty = S.rooms[i], hv = hoverSlot === i ? 1.5 : 1;
     const dmg = 0.35 + 0.65 * (S.rh[i] / 100), fl = S.fire[i] * (0.6 + 0.4 * Math.sin(t * 17 + i));
     const sh = shellParts(R), wc = [dmg + fl, dmg + fl * 0.4, dmg];
+    gl.uniform1f(u3.Fire, Math.min(0.55, S.fire[i] * 0.6));   // flammes en glyphes sur le sol et les murs
     draw(sh.floor, p[0], fy, p[2], shipYaw, wc);
     for (const w of sh.walls) if (dot(rotY(w.n), VIEWD) < 0) draw(w.m, p[0], fy, p[2], shipYaw, wc);
+    gl.uniform1f(u3.Fire, 0);
     if (!ty) { draw(floorMesh(R), p[0], fy, p[2], shipYaw, [0.3 * hv, 0.25 * hv, 0.08]); draw(emptyMesh(R), p[0], fy, p[2], shipYaw, [hv, hv, hv], hoverSlot === i ? 0.5 : 0); }
     else {
       const col = c01(ROOMDEF[ty].col);
@@ -1465,12 +1543,14 @@ function renderAscii() {
   gl.uniform1f(UC.uTime, t); gl.uniform1f(UC.uGlitch, gli);
   gl.uniform1f(UC.uEdge, FXOPT.edge.v[f.edge]); gl.uniform1f(UC.uGamma, FXOPT.gamma.v[f.gamma]);
   gl.uniform1f(UC.uBloom, FXOPT.bloom.v[f.bloom]); gl.uniform1f(UC.uMode, f.mode); gl.uniform1f(UC.uClear, CLR);
+  gl.uniform1f(UC.uMatR, matRender() ? 1 : 0);
   if (!RAW) gl.drawArrays(gl.TRIANGLES, 0, 3);
   // passe 2 : glyphes à l'écran
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.useProgram(PA);
   gl.uniform2f(UA('uRes'), W, H); gl.uniform2f(UA('uCell'), cw, ch); gl.uniform3fv(UA('uBH'), bh); gl.uniform2f(UA('uCam'), camX, camY); gl.uniform1f(UA('uDpr'), DPR);
   gl.uniform1f(UA('uTime'), t); gl.uniform1f(UA('uGlitch'), gli);
   gl.uniform1f(UA('uScan'), FXOPT.scan.v[f.scan]); gl.uniform1f(UA('uRaw'), RAW ? 1 : 0); gl.uniform1f(UA('uClear'), CLR);
+  gl.uniform1f(UA('uMatR'), matRender() ? 1 : 0);
   const mk = new Float32Array(32), mn = OVERLAY ? masks.length : 0;
   for (let i = 0; i < mn; i++) { const r = masks[i]; mk.set([(r.x - camX) * DPR, (r.y - camY) * DPR, (r.x + r.width - camX) * DPR, (r.y + r.height - camY) * DPR], i * 4); }
   gl.uniform4fv(UA('uMask[0]'), mk); gl.uniform1i(UA('uMaskN'), mn);
@@ -2420,6 +2500,8 @@ function renderPlan() {
 
 // touche R : affiche la scène 3D brute, sans le shader ASCII (débogage)
 let RAW = false;
+// rendu « matériau » (glyphes dessinés par les modèles) ou « filtre » (post-traitement de toute l'image)
+const matRender = () => !RAW && FXOPT.rendu.v[S.fx.rendu] === 1;
 addEventListener('keydown', e => { if (e.key === 'r' || e.key === 'R') RAW = !RAW; });
 
 // ---------- Boucle ----------
