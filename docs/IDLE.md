@@ -25,7 +25,7 @@ Ce document confronte le jeu aux principes du genre idle (incremental), dit ce q
 | 6. Objectifs | ~ | Contrats (minutes), refontes (heures). Rien au-delà du Long-courrier. |
 | 7. Retours | ✗ | Pas de taux de production. Rapport d'absence réduit à une ligne de journal. |
 | 8. Hors ligne | ~ | 4 h à 60 %, sans progression. |
-| Punition de l'absence | ✗ | Coque détruite : 25 % de la cargaison perdue. Sans joueur, un vaisseau qui saut trop loin mourrait en boucle. |
+| Punition de l'absence | ✗ | Coque détruite : 25 % de la cargaison perdue. Sans joueur, un vaisseau qui saute trop loin mourrait en boucle. |
 
 ## Phase 1 : fondations (faite)
 
