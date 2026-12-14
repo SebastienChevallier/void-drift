@@ -66,6 +66,8 @@
   .grip.r{top:19px;right:0;bottom:0;width:5px;cursor:ew-resize}.grip.b{left:0;right:0;bottom:0;height:5px;cursor:ns-resize}
   .grip.c{right:0;bottom:0;width:14px;height:14px;cursor:nwse-resize;color:#8fe6;font-size:10px;line-height:14px;text-align:right}
   .grip.c:hover{color:#8fe}
+  #report{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:20;background:#05080ef0;border:1px solid #8fe8;padding:6px 10px;color:#cfe;font-size:10px;width:80%;max-width:380px;line-height:1.5;box-shadow:0 0 20px #000}
+  #report h4{margin:0 0 4px;color:#8fe}  #report .btn{margin-top:6px;display:inline-block}
   #toast{position:absolute;left:5px;bottom:3px;color:#cfe;font-size:10px;text-shadow:0 0 3px #000,0 0 3px #000;transition:opacity .8s;pointer-events:none;opacity:0;max-width:430px}
 </style>
 </head>
@@ -982,7 +984,7 @@ const DEF = () => ({
   rooms: ['mining', 'bridge'], rl: [1, 1], rh: [100, 100], fire: [0, 0], breach: [0, 0],
   lv: { laser: 1, guns: 1, hull: 1 }, crew: twoCrew(),
   shield: 0, autoPost: true, tech: {}, contracts: [], bossDone: 0, kills: 0, evT: 150, node: 'calme', next: null, event: null, evName: '', journal: [], cheer: 0, grief: 0, lastSave: Date.now(),
-  maxSec: 1, void: 0, voidEarned: 0, vshop: {}, runs: 0, bestSector: 1,
+  maxSec: 1, void: 0, voidEarned: 0, vshop: {}, runs: 0, bestSector: 1, mk: 0, buyN: 0, report: null,
 });
 // chargement tolérant : sauvegarde principale, puis copie de secours, puis ancienne version, sinon nouvelle partie
 function loadSave() {
@@ -1028,7 +1030,8 @@ const vs = k => (S.vshop && S.vshop[k]) || 0;
 const vMul = () => 1 + BAL.voidBonus * (S.voidEarned || 0);
 const voidGain = () => (S.maxSec || 1) >= BAL.voidMin ? Math.floor(((S.maxSec || 1) / BAL.voidDiv) ** 2) : 0;
 const offlineCap = () => BAL.offlineCap + 4 * 3600 * vs('absence');
-const evolveCost = () => { const c = EVOLVE[S.tier + 1]; if (!c) return null; const f = 0.85 ** vs('refonte'), r = {}; for (const k in c) r[k] = Math.ceil(c[k] * f); return r; };
+const evolveCost = () => { const c = EVOLVE[S.tier + 1] || mkCost(); if (!c) return null; const f = 0.85 ** vs('refonte'), r = {}; for (const k in c) r[k] = Math.ceil(c[k] * f); return r; };
+const mkCost = () => { const b = EVOLVE[EVOLVE.length - 1], f = 2.5 ** ((S.mk || 0) + 1), r = {}; for (const k in b) r[k] = Math.round(b[k] * f); return r; };
 const xpSum = cr => Object.values(cr.xp || {}).reduce((a, b) => a + b, 0);
 function prestige() {
   const g = voidGain(); if (!g) return;
@@ -1050,14 +1053,20 @@ function prestige() {
   save(); saveT = 1e9; location.reload();
 }
 let halted = false;
-const hullMax = () => 60 + S.lv.hull * 40 + S.tier * 40;
+// paliers : tous les 10 niveaux d'une amélioration, son effet double
+const ms = lv => 2 ** Math.floor(lv / 10);
+const eLv = k => S.lv[k] * ms(S.lv[k]);   // niveau effectif (laser, canons, blindage)
+// refontes sans fin au-delà du Long-courrier : Mk II, Mk III… (+80 coque, salles +25 % chacune)
+const ROMAN = n => ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][n - 1] || String(n);
+const shipName = () => T().name + (S.mk ? ` Mk ${ROMAN(S.mk + 1)}` : '');
+const hullMax = () => 60 + eLv('hull') * 40 + S.tier * 40 + 80 * (S.mk || 0);
 const nRooms = type => S.rooms.filter(r => r === type).length;
 const crewCap = () => 2 + 3 * nRooms('quarters');
 const working = cr => cr.room >= 0 && !!S.rooms[cr.room];
 const capOf = i => (S.rl[i] || 1) >= 3 ? 3 : 2;
 const occ = i => S.crew.filter(cr => cr.room === i).length;
 const roomOK = i => S.rh[i] > 25 ? S.rh[i] / 100 : 0;          // sous 25 % une salle est hors service
-const lvMul = i => 1 + 0.5 * ((S.rl[i] || 1) - 1);
+const lvMul = i => (1 + 0.5 * ((S.rl[i] || 1) - 1)) * (1 + 0.25 * (S.mk || 0));
 const rname = i => S.rooms[i] ? ROOMDEF[S.rooms[i]].label : 'Emplacement libre';
 const crewById = id => S.crew.find(cr => cr.id === id);
 // efficacité d'un membre pour une compétence : niveau, trait, fatigue, moral, blessures
@@ -1823,7 +1832,7 @@ function offline(sec, why = 'Pendant ton absence') {
   if (!(sec >= 60)) return;
   // production estimée à 60 % : l'équipage alterne travail et repos
   const P = type => S.crew.filter(cr => working(cr) && S.rooms[cr.room] === type).reduce((s, cr) => s + eff(cr, type) * lvMul(cr.room) * roomOK(cr.room), 0) * 0.6 * vMul();
-  const g = { ore: P('mining') * 2.2 * S.lv.laser * 0.5 * (1 + 0.15 * tl('forage')) * sec };
+  const g = { ore: P('mining') * 2.2 * eLv('laser') * 0.5 * (1 + 0.15 * tl('forage')) * sec };
   const eat = S.crew.reduce((s, cr) => s + (cr.trait === 'frugal' ? 0.5 : 1), 0) * 0.02;
   // épaves fouillées par les mineurs : environ une par minute, rendement moyen d'une fouille
   const wrecks = P('mining') > 0 ? sec / 60 : 0;
@@ -1837,10 +1846,39 @@ function offline(sec, why = 'Pendant ton absence') {
   if (S.node === 'geante') g.fuel += 0.02 * 0.6 * sec;
   S.food = Math.max(0, S.food + g.food); S.fuel += g.fuel; S.parts += g.parts;
   S.crew.forEach(cr => { if (working(cr)) cr.xp[S.rooms[cr.room]] = (cr.xp[S.rooms[cr.room]] || 0) + sec * 0.3; cr.fat = 0; });
-  const f = (v, k) => v >= 1 ? `+${Math.floor(v)}${RESI[k]}` : v <= -1 ? `${Math.ceil(v)}${RESI[k]}` : '';
-  log(`${why} (${fmtDur(sec)}) : ${[f(g.ore, 'ore'), f(g.scrap, 'scrap'), f(g.fuel, 'fuel'), f(g.food, 'food'), f(g.parts, 'parts')].filter(Boolean).join(' ') || 'rien de neuf'}.`);
+  // pilote automatique : il regagne seulement les secteurs déjà atteints dans cette partie (on sait que le vaisseau
+  // les tient), sans dépasser son mur ni le prochain vaisseau amiral, au rythme d'un saut toutes les 5 minutes
+  let jumps = 0;
+  if (S.auto && S.next && S.next.length) {
+    let top = S.maxSec || S.sector;
+    if (S.autoWall) top = Math.min(top, S.autoWall - 1);
+    const nb = (Math.floor((S.bossDone || 0) / BAL.bossEvery) + 1) * BAL.bossEvery; top = Math.min(top, nb);
+    const cost = Math.min(...S.next.map(jumpCost));
+    jumps = Math.max(0, Math.min(top - S.sector, Math.floor(sec / 300), Math.floor(S.fuel / cost)));
+    if (jumps) { S.sector += jumps; S.fuel -= jumps * cost; prog('jump', jumps); S.node = 'calme'; S.next = genChoices(); S.scene = null; ensureScene(); }
+  }
+  const f = (v, k) => v >= 1 ? `+${fmtN(v)}${RESI[k]}` : v <= -1 ? `-${fmtN(-v)}${RESI[k]}` : '';
+  const gains = [f(g.ore, 'ore'), f(g.scrap, 'scrap'), f(g.fuel, 'fuel'), f(g.food, 'food'), f(g.parts, 'parts')].filter(Boolean);
+  log(`${why} (${fmtDur(sec)}) : ${gains.join(' ') || 'rien de neuf'}${jumps ? `, ${jumps} secteur${jumps > 1 ? 's' : ''} regagné${jumps > 1 ? 's' : ''}` : ''}.`);
+  if (sec >= 300) S.report = { why, sec, gains, jumps, sector: S.sector, done: contractsDone() };
+}
+// rapport de retour : affiché une fois, dans la fenêtre du vaisseau
+function showReport() {
+  if (ROLE !== 'ship' || !S.report || OVERLAY) return;
+  const r = S.report, el = document.createElement('div');
+  el.id = 'report';
+  el.innerHTML = `<h4>${r.why} · ${fmtDur(r.sec)}</h4>` +
+    `<div>${r.gains.length ? r.gains.join(' &nbsp; ') : 'rien de neuf'}</div>` +
+    (r.jumps ? `<div>Pilote automatique : ${r.jumps} secteur${r.jumps > 1 ? 's' : ''} regagné${r.jumps > 1 ? 's' : ''}, te voici au secteur ${r.sector}.</div>` : '') +
+    (r.done ? `<div style="color:#7f9">${r.done} contrat${r.done > 1 ? 's' : ''} rempli${r.done > 1 ? 's' : ''} à encaisser (OBJ).</div>` : '') +
+    `<div class="dim">absence prise en compte jusqu'à ${fmtDur(offlineCap())}</div><span class="btn" id="reportOk">Continuer</span>`;
+  (document.getElementById('view') || document.body).appendChild(el);
+  const close = () => { el.remove(); S.report = null; };
+  el.addEventListener('pointerdown', ev => { ev.stopPropagation(); close(); });
+  setTimeout(() => { if (el.isConnected) close(); }, 60000);
 }
 if (S.lastSave) offline((Date.now() - S.lastSave) / 1000);
+setTimeout(showReport, 300);
 
 // ---------- Pilote automatique ----------
 // Une partie laissée seule avance de secteur en secteur, tant que le vaisseau tient. Une coque détruite pose
@@ -1875,7 +1913,7 @@ function voidAutomation(dt) {
   if (vs('achats')) {
     const ok = c => RES_KEYS.every(k => (c[k] || 0) <= S[k] * 0.75);
     const best = Object.keys(lvCost).map(k => ({ k, c: lvCost[k]() })).filter(o => ok(o.c)).sort((a, b) => RES_KEYS.reduce((s, r) => s + (a.c[r] || 0), 0) - RES_KEYS.reduce((s, r) => s + (b.c[r] || 0), 0))[0];
-    if (best) doAction('up', { k: best.k });
+    if (best) doAction('up', { k: best.k, one: 1 });
   }
 }
 
@@ -1997,7 +2035,7 @@ function update(dt) {
   }
   for (const a of asteroids) {
     a.x += a.vx * dt; a.z += a.vz * dt; a.rot += a.vr * dt; a.flash -= dt;
-    if (a === target && miners > 0) { a.hp -= miners * 2.5 * S.lv.laser * (1 + 0.15 * tl('forage')) * vMul() * dt; if (Math.random() < dt * 25) burst([a.x, a.y, a.z], '255,200,90', 1, 30); }
+    if (a === target && miners > 0) { a.hp -= miners * 2.5 * eLv('laser') * (1 + 0.15 * tl('forage')) * vMul() * dt; if (Math.random() < dt * 25) burst([a.x, a.y, a.z], '255,200,90', 1, 30); }
   }
   for (const a of asteroids.filter(a => a.hp <= 0)) { const gain = Math.round(a.max * 0.9 * oreMul); S.ore += gain; prog('mine', gain); log(`+${gain}⛏`); burst([a.x, a.y, a.z], '200,160,110', 26, 50); }
   for (const a of asteroids) if (a.hp <= 0 || gone([a.x, a.y, a.z], 40, [a.vx, 0, a.vz])) { a.dead = true; freeMesh(a.mesh); }
@@ -2072,8 +2110,8 @@ function update(dt) {
   const gun = workers('guns'); autoCd -= dt;
   if (near && autoCd <= 0) {
     // sans artilleur, la tourelle tire seule, lentement et moins fort
-    if (gun > 0) { fire(turretTip(), [near.x, near.y, near.z], S.lv.guns, true, 280); autoCd = 2.2 / gun; }
-    else { fire(turretTip(), [near.x, near.y, near.z], S.lv.guns * BAL.baseTurretDmg, true, 240); autoCd = BAL.baseTurretCd; }
+    if (gun > 0) { fire(turretTip(), [near.x, near.y, near.z], eLv('guns'), true, 280); autoCd = 2.2 / gun; }
+    else { fire(turretTip(), [near.x, near.y, near.z], eLv('guns') * BAL.baseTurretDmg, true, 240); autoCd = BAL.baseTurretCd; }
   }
   for (const b of bullets) {
     b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.life -= dt;
@@ -2190,9 +2228,9 @@ function handleClick(mx, my) {
   const p = pick(mx, my);
   if (tab && !(p && p[0] === 'slot' && !S.rooms[p[1]])) setTab(null);
   if (!p) return;
-  if (p[0] === 'enemy') { if (manualCd > 0) return; fire(turretTip(), [p[1].x, p[1].y, p[1].z], 2 * S.lv.guns, true, 400); manualCd = 0.7; }
-  else if (p[0] === 'ast') { const a = p[1]; target = a; a.hp -= 1 + S.lv.laser; a.flash = 0.08; S.ore += 1; burst([a.x, a.y, a.z], '255,220,150', 6, 30); }
-  else if (p[0] === 'boarder') { const b = p[1]; b.hp -= 3 * S.lv.guns; burst(sw([b.x, b.y + 4, b.z]), '120,230,255', 5, 15); }
+  if (p[0] === 'enemy') { if (manualCd > 0) return; fire(turretTip(), [p[1].x, p[1].y, p[1].z], 2 * eLv('guns'), true, 400); manualCd = 0.7; }
+  else if (p[0] === 'ast') { const a = p[1]; target = a; a.hp -= 1 + eLv('laser'); a.flash = 0.08; S.ore += 1; burst([a.x, a.y, a.z], '255,220,150', 6, 30); }
+  else if (p[0] === 'boarder') { const b = p[1]; b.hp -= 3 * eLv('guns'); burst(sw([b.x, b.y + 4, b.z]), '120,230,255', 5, 15); }
   else if (p[0] === 'wreck') {
     wreck.hp--; burst([wreck.x, wreck.y, wreck.z], '120,255,140', 8, 30);
     if (wreck.hp <= 0) lootWreck(false);
@@ -2210,13 +2248,38 @@ const pay = c => RES_KEYS.forEach(k => S[k] -= c[k] || 0);
 const fmt = c => RES_KEYS.filter(k => c[k]).map(k => `${fmtN(c[k])}${RESI[k]}`).join(' ');
 const scale = (c, f) => ({ ore: Math.round((c.ore || 0) * f), scrap: Math.round((c.scrap || 0) * f) });
 const roomCost = ty => scale(ROOMDEF[ty].cost, 1.6 ** nRooms(ty) * (1 + S.tier * 0.3));
-const upgCost = i => ({ parts: (S.rl[i] || 1) === 1 ? 3 + 2 * S.tier : 8 + 4 * S.tier });
+// niveaux de salle sans plafond : au-delà du niveau 3, coût ×1,8 par niveau
+const upgCost = i => { const l = S.rl[i] || 1; return { parts: l === 1 ? 3 + 2 * S.tier : Math.round((8 + 4 * S.tier) * 1.8 ** Math.max(0, l - 2)) }; };
+const stars = l => l <= 3 ? '★'.repeat(l) : `★${l}`;
 const lvCost = {
   laser: () => ({ ore: Math.round(25 * 1.6 ** (S.lv.laser - 1)) }),
   guns:  () => ({ ore: Math.round(20 * 1.6 ** (S.lv.guns - 1)), scrap: Math.round(10 * 1.6 ** (S.lv.guns - 1)) }),
   hull:  () => ({ scrap: Math.round(20 * 1.7 ** (S.lv.hull - 1)) }),
 };
 const LVN = { laser: 'Laser', guns: 'Canons', hull: 'Blindage' };
+// achat par lots : ×1, ×10 (exactement) ou max (tout ce qui est payable)
+const BUYN = [1, 10, 1e9], BUYL = ['×1', '×10', 'max'];
+function bulk(kind, k, N = BUYN[S.buyN || 0]) {
+  const ref = kind === 'up' ? S.lv : (S.tech = S.tech || {}), lv0 = ref[k] || 0, costF = kind === 'up' ? lvCost[k] : () => techCost(k);
+  const tot = {}; let n = 0;
+  while (n < N && n < 1000) {
+    const c = costF(), nt = { ...tot };
+    for (const r in c) nt[r] = (nt[r] || 0) + c[r];
+    if (N >= 1e9 && !canPay(nt)) break;
+    Object.assign(tot, nt); n++; ref[k] = (ref[k] || 0) + 1;
+  }
+  ref[k] = lv0;
+  if (!n) return { n: 1, c: costF(), ok: false };
+  return { n, c: tot, ok: canPay(tot) };
+}
+const buyRow = () => `<div class="row"><span class="dim" style="width:62px">Achat</span>${BUYL.map((l, i) => btn(l, `data-a="buyn" data-k="${i}"`, true, (S.buyN || 0) === i ? 'style="background:#8fe3"' : '')).join('')}</div>`;
+// temps avant de pouvoir payer, d'après la production de la dernière minute
+function eta(c) {
+  if (canPay(c)) return '';
+  let w = 0;
+  for (const k of RES_KEYS) { const need = (c[k] || 0) - S[k]; if (need <= 0) continue; const r = ratePerMin(k) / 60; if (r <= 0) return ''; w = Math.max(w, need / r); }
+  return `<span class="dim"> ~${w < 60 ? '<1 min' : fmtDur(w)}</span>`;
+}
 const rerollCost = () => ({ scrap: 5 * S.sector });
 const recruitCost = () => ({ scrap: Math.round((25 + S.crew.length * 10) * (S.node === 'marchand' ? 0.6 : 1)) });
 const TRADES = {
@@ -2244,7 +2307,7 @@ function evolve() {
   log(`REFONTE TERMINÉE : ${next.name}, ${next.nod}.`); shakeWin(8, 0.7);
 }
 // puissance du vaisseau, pour le pilote automatique : coque effective × force de frappe (racine du produit)
-const shipPower = () => Math.sqrt(hullMax() / armorMul() * Math.sqrt(vMul()) * (1 + 0.15 * (S.smax || 0)) * S.lv.guns * vMul() * (1 + 0.5 * nRooms('guns')) * (1 + 0.1 * S.crew.length));
+const shipPower = () => Math.sqrt(hullMax() / armorMul() * Math.sqrt(vMul()) * (1 + 0.15 * (S.smax || 0)) * eLv('guns') * vMul() * (1 + 0.5 * nRooms('guns')) * (1 + 0.1 * S.crew.length));
 // le mur du pilote automatique est levé quand le vaisseau est nettement plus fort qu'au moment de l'échec
 function doAction(a, d) {
   actionCore(a, d);
@@ -2260,9 +2323,17 @@ function actionCore(a, d) {
   }
   if (a === 'assign' && cr) { const r = +d.r; if (r < 0 || (S.rooms[r] && S.rooms[r] !== 'quarters' && (occ(r) < capOf(r) || cr.room === r))) cr.room = r; }
   if (a === 'recruit') { const rc = recruitCost(); if (canPay(rc) && S.crew.length < crewCap()) { pay(rc); const c = newCrew(-1); placeCrew(c); S.crew.push(c); log(`${c.name} (${TRAITS[c.trait].n}) rejoint l'équipage.`); } }
-  if (a === 'up') { const cc = lvCost[d.k](); if (canPay(cc)) { pay(cc); S.lv[d.k]++; if (d.k === 'hull') S.hull = hullMax(); log(`${LVN[d.k]} amélioré(e).`); } }
-  if (a === 'upg') { const i = +d.s, c = upgCost(i); if (S.rooms[i] && S.rl[i] < 3 && canPay(c)) { pay(c); S.rl[i]++; log(`${rname(i)} passe au niveau ${S.rl[i]}.`); } }
-  if (a === 'evolve') { const ec = evolveCost(); if (ec && canPay(ec)) { pay(ec); evolve(); } }
+  if (a === 'up' && lvCost[d.k]) { const b = bulk('up', d.k, d.one ? 1 : undefined); if (b.ok) { const m0 = ms(S.lv[d.k]); pay(b.c); S.lv[d.k] += b.n; if (d.k === 'hull') S.hull = hullMax(); log(`${LVN[d.k]} niveau ${S.lv[d.k]}.${ms(S.lv[d.k]) > m0 ? ` PALIER : effet ×${ms(S.lv[d.k])} !` : ''}`); } }
+  if (a === 'buyn') S.buyN = +d.k;
+  if (a === 'upg') { const i = +d.s, c = upgCost(i); if (S.rooms[i] && canPay(c)) { pay(c); S.rl[i]++; log(`${rname(i)} passe au niveau ${S.rl[i]}.`); } }
+  if (a === 'evolve') {
+    const ec = evolveCost();
+    if (ec && canPay(ec)) {
+      pay(ec);
+      if (TIERS[S.tier + 1]) evolve();
+      else { S.mk = (S.mk || 0) + 1; S.hull = hullMax(); glitch = 1.5; shake = 0.8; log(`REFONTE TERMINÉE : ${shipName()}. Coque +80, salles +25 %.`); shakeWin(8, 0.7); }
+    }
+  }
   if (a === 'prestige') { if (d.ok && Date.now() - (S.voidAsk || 0) < 5000) prestige(); else S.voidAsk = Date.now(); }
   if (a === 'vbuy') { const o = VSHOP[d.k], lv = vs(d.k); if (o && lv < o.max && (S.void || 0) >= o.cost(lv)) { S.void -= o.cost(lv); S.vshop = S.vshop || {}; S.vshop[d.k] = lv + 1; log(`Boutique du Vide : ${o.n} niveau ${lv + 1}.`); } }
   if (a === 'build') { const ty = d.k, s = +d.s, rc = roomCost(ty); if (canPay(rc) && s >= 0 && !S.rooms[s]) { pay(rc); S.rooms[s] = ty; S.rl[s] = 1; S.rh[s] = 100; glitch = 0.3; log(`${ROOMDEF[ty].label} construite.`); if (ROLE === 'ship' && tab) setTab(null); } }
@@ -2287,7 +2358,7 @@ function actionCore(a, d) {
     if (c && c.p >= c.goal) { for (const r in c.rw) S[r] += c.rw[r]; log(`Contrat encaissé : ${fmt(c.rw)}.`); S.contracts.splice(i, 1); ensureContracts(); }
   }
   if (a === 'reroll') { const i = +d.k, rc = rerollCost(); if (S.contracts[i] && S.contracts[i].p < S.contracts[i].goal && canPay(rc)) { pay(rc); S.contracts.splice(i, 1); ensureContracts(); } }
-  if (a === 'tech') { const k = d.k, c = techCost(k); if (TECH[k] && canPay(c)) { pay(c); S.tech[k] = tl(k) + 1; log(`Recherche : ${TECH[k].n} niveau ${S.tech[k]}.`); } }
+  if (a === 'tech') { const k = d.k; if (TECH[k]) { const b = bulk('tech', k); if (b.ok) { pay(b.c); S.tech[k] = tl(k) + b.n; log(`Recherche : ${TECH[k].n} niveau ${S.tech[k]}.`); } } }
   if (a === 'autopost') S.autoPost = !S.autoPost;
   if (a === 'auto') { S.auto = !S.auto; autoCalm = 0; log(S.auto ? 'Pilote automatique engagé.' : 'Pilote automatique coupé.'); }
   if (a === 'cell') S.cell = +d.k;
@@ -2346,17 +2417,22 @@ function panelHTML(tb) {
       `<div class="dim">rôle = changer de poste · les sans-poste réparent et éteignent les feux</div>`;
   } else if (tb === 'mod') {
     const tr = T(), nx = TIERS[S.tier + 1];
-    h += `<h4>${tr.name} <span class="dim">· ${tr.nod}</span></h4>`;
-    for (const k of Object.keys(LVN)) { const c = lvCost[k](); h += `<div class="row"><span style="width:90px">${LVN[k]} niv.${S.lv[k]}</span>${btn(`▲ ${fmt(c)}`, `data-a="up" data-k="${k}"`, canPay(c))}</div>`; }
+    h += `<h4>${shipName()} <span class="dim">· ${tr.nod}</span></h4>`;
+    h += buyRow();
+    for (const k of Object.keys(LVN)) {
+      const b = bulk('up', k), m = ms(S.lv[k]);
+      h += `<div class="row"><span style="width:118px">${LVN[k]} niv.${S.lv[k]}${m > 1 ? ` <span style="color:#fc6">×${m}</span>` : ''}</span>${btn(`▲${b.n > 1 ? b.n : ''} ${fmt(b.c)}`, `data-a="up" data-k="${k}"`, b.ok)}${eta(b.c)}</div>`;
+    }
+    h += `<div class="dim">palier : effet ×2 tous les 10 niveaux</div>`;
     h += `<h4>Salles</h4>`;
     S.rooms.forEach((ty, i) => {
       if (!ty) { h += `<div class="row"><span class="dim" style="width:130px">${i + 1}. libre</span>${btn('construire', `data-a="sel" data-k="room" data-i="${i}"`)}</div>`; return; }
       const c = upgCost(i);
-      h += `<div class="row"><span style="width:130px;color:rgb(${ROOMDEF[ty].col})">${i + 1}. ${ROOMDEF[ty].label} ${'★'.repeat(S.rl[i])}</span>` +
-        (S.rl[i] < 3 ? btn(`niv.${S.rl[i] + 1} ${fmt(c)}`, `data-a="upg" data-s="${i}"`, canPay(c)) : '<span class="dim">max</span>') + `</div>`;
+      h += `<div class="row"><span style="width:130px;color:rgb(${ROOMDEF[ty].col})">${i + 1}. ${ROOMDEF[ty].label} ${stars(S.rl[i])}</span>` +
+        btn(`niv.${S.rl[i] + 1} ${fmt(c)}`, `data-a="upg" data-s="${i}"`, canPay(c)) + eta(c) + `</div>`;
     });
-    if (nx) { const ec = evolveCost(); h += `<div class="row" style="margin-top:4px">${btn(`⟁ Refonte : ${nx.name} ${fmt(ec)}`, 'data-a="evolve"', canPay(ec))}</div><div class="dim">${nx.nod} · ${nx.slots.length} salles</div>`; }
-    else h += `<div class="dim">Forme ultime atteinte.</div>`;
+    if (nx) { const ec = evolveCost(); h += `<div class="row" style="margin-top:4px">${btn(`⟁ Refonte : ${nx.name} ${fmt(ec)}`, 'data-a="evolve"', canPay(ec))}${eta(ec)}</div><div class="dim">${nx.nod} · ${nx.slots.length} salles</div>`; }
+    else { const ec = evolveCost(); h += `<div class="row" style="margin-top:4px">${btn(`⟁ Refonte : ${tr.name} Mk ${ROMAN((S.mk || 0) + 2)} ${fmt(ec)}`, 'data-a="evolve"', canPay(ec))}${eta(ec)}</div><div class="dim">coque +80, rendement des salles +25 %</div>`; }
   } else if (tb === 'nav') {
     h += `<h4>Secteur ${S.sector} · ${NODES[S.node].n} <span class="dim">· ${NODES[S.node].d}</span></h4>` + (S.scene ? `<div class="dim">en vue : ${S.scene.name}</div>` : '');
     const why = !workers('bridge') ? 'pilote au poste requis' : enemies.length || boarders.length ? 'impossible en combat' : '';
@@ -2379,11 +2455,11 @@ function panelHTML(tb) {
               : `<span class="dim">${Math.floor(c.p)}/${c.goal}</span>${btn('↻', `data-a="reroll" data-k="${i}"`, canPay(rc), `title="Changer de contrat : ${fmt(rc)}"`)}`) + `</div>` +
         (done ? '' : `<div class="dim" style="margin:-3px 0 2px">récompense ${fmt(c.rw)}</div>`);
     });
-    h += `<h4 style="margin-top:4px">Recherche <span class="dim">· payée en minerai</span></h4>`;
+    h += `<h4 style="margin-top:4px">Recherche <span class="dim">· payée en minerai</span></h4>` + buyRow();
     for (const [k, o] of Object.entries(TECH)) {
-      const lv = tl(k), c = techCost(k);
+      const lv = tl(k), b = bulk('tech', k), c = b.c;
       h += `<div class="row" style="flex-wrap:nowrap"><span style="flex:1">${o.n} <span style="color:#8fe">niv.${lv}</span></span>` +
-        btn(`▲ ${fmt(c)}`, `data-a="tech" data-k="${k}"`, canPay(c)) + `</div>` +
+        btn(`▲${b.n > 1 ? b.n : ''} ${fmt(c)}`, `data-a="tech" data-k="${k}"`, b.ok) + eta(c) + `</div>` +
         `<div class="dim" style="margin:-3px 0 2px">${lv ? o.d(lv) + ' · ' : ''}niv. ${lv + 1} : ${o.d(lv + 1)}</div>`;
     }
     h += voidHTML();
@@ -2432,7 +2508,7 @@ function selHTML() {
   const i = sel.i, ty = S.rooms[i];
   if (!ty) { buildSlot = i; return panelHTML('build'); }
   const D = ROOMDEF[ty];
-  let h = `<h4 style="color:rgb(${D.col})">${D.label} ${'★'.repeat(S.rl[i])} <span class="dim">· ${D.desc}</span></h4>` +
+  let h = `<h4 style="color:rgb(${D.col})">${D.label} ${stars(S.rl[i])} <span class="dim">· ${D.desc}</span></h4>` +
     `<div class="row"><span style="width:52px">État</span><span class="hp" style="color:${S.rh[i] < 40 ? '#f55' : '#7c9'}">${bar(S.rh[i], 100, 12)}</span><span class="dim">${Math.round(S.rh[i])} %${roomOK(i) ? '' : ' HORS SERVICE'}</span></div>` +
     (S.fire[i] > 0 ? `<div style="color:#f83">♨ Incendie ${Math.round(S.fire[i] * 100)} %</div>` : '') +
     (S.breach[i] > 0 ? `<div style="color:#8cf">≈ Brèche, colmatage ${Math.round((1 - S.breach[i]) * 100)} %</div>` : '') +
@@ -2576,7 +2652,7 @@ function buildSchem() {
     }
     put(b0, a0, TL, bcol, act); put(b0, a1, TR, bcol, act); put(b1, a0, BL, bcol, act); put(b1, a1, BR, bcol, act);
     const iw = a1 - a0 - 1;
-    const title = ` ${ty ? ROOMDEF[ty].label.toUpperCase() : 'LIBRE'}${ty ? ' ' + '★'.repeat(S.rl[i]) : ''} `.slice(0, iw);
+    const title = ` ${ty ? ROOMDEF[ty].label.toUpperCase() : 'LIBRE'}${ty ? ' ' + stars(S.rl[i]) : ''} `.slice(0, iw);
     text(b0, a0 + 1, title, ty ? '#fff' : '#cb6', act);
     let r = b0 + 1;
     if (!ty) { text(b0 + ((b1 - b0) >> 1), a0 + 1 + Math.max(0, (iw - 12) >> 1), '+ construire', '#ffe070', act); return; }
@@ -2608,7 +2684,7 @@ function renderPlan() {
   if (ROLE !== 'plan') return;
   document.getElementById('pres').innerHTML = resLine();
   const tr = T();
-  document.getElementById('phead').innerHTML = `${tr.name} <span class="dim">${tr.nod} · secteur ${S.sector} · ${NODES[S.node].n}${S.scene ? ' · ' + S.scene.name : ''}</span>`;
+  document.getElementById('phead').innerHTML = `${shipName()} <span class="dim">${tr.nod} · secteur ${S.sector} · ${NODES[S.node].n}${S.scene ? ' · ' + S.scene.name : ''}</span>`;
   const tabs = [['sel', 'SÉLECTION'], ['crew', 'ÉQUIPAGE'], ['mod', 'VAISSEAU'], ['nav', S.event ? 'NAV !' : 'NAV'], ['obj', contractsDone() ? 'OBJECTIFS !' : 'OBJECTIFS'], ['log', 'JOURNAL'], ['fx', 'FX']];
   document.getElementById('ptabs').innerHTML = tabs.map(([k, n]) => `<span class="t ${ptab === k ? 'on' : ''}" data-p="${k}" ${(k === 'nav' && S.event) || (k === 'obj' && contractsDone()) ? 'style="color:#fc6"' : ''}>${n}</span>`).join('');
   const pp = document.getElementById('ppanel'), st = pp.scrollTop;
@@ -2659,7 +2735,7 @@ function simTick() {
   const now = Date.now();
   let el = (now - simLast) / 1000; simLast = now;
   if (!(el > 0)) el = 0;                                   // horloge reculée : on ignore
-  if (el > GAP_OFFLINE) { offline(el, 'Pendant la pause'); el = 0; simAcc = 0; }
+  if (el > GAP_OFFLINE) { offline(el, 'Pendant la pause'); showReport(); el = 0; simAcc = 0; }
   simAcc = Math.min(simAcc + el, MAX_CATCHUP);
   simCatchup = simAcc > 0.5;   // rattrapage (fenêtre masquée, veille) : pas de secousse pour ces impacts
   while (simAcc >= STEP) { update(STEP); simAcc -= STEP; }

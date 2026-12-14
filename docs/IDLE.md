@@ -17,13 +17,13 @@ Ce document confronte le jeu aux principes du genre idle (incremental), dit ce q
 
 | Principe | État | Problème |
 |---|---|---|
-| 1. Progression sans le joueur | ✗ | Choix explicite : « une partie laissée seule ne progresse ni de secteur ni de vaisseau ». Les sauts sont uniquement manuels. |
+| 1. Progression sans le joueur | ✗ → ✓ | Choix explicite : « une partie laissée seule ne progresse ni de secteur ni de vaisseau ». Les sauts sont uniquement manuels. |
 | 2. Ordres de grandeur | ✗ | Valeurs de l'ordre de la centaine ou du millier ; aucun affichage abrégé. |
-| 3. Pas de plafond | ✗ | Recherche limitée au niveau 5, salles au niveau 3, cinq formes de vaisseau. |
+| 3. Pas de plafond | ✗ → ✓ | Recherche limitée au niveau 5, salles au niveau 3, cinq formes de vaisseau. |
 | 4. Mur et prestige | ✗ → ✓ | Aucune boucle de réinitialisation. Le mur existe (la difficulté des secteurs dépasse le vaisseau), mais rien ne permet de le casser. |
 | 5. Automatisation | ~ | Postes vacants pourvus automatiquement, fouille des épaves par les mineurs. Pas de saut automatique. |
 | 6. Objectifs | ~ | Contrats (minutes), refontes (heures). Rien au-delà du Long-courrier. |
-| 7. Retours | ✗ | Pas de taux de production. Rapport d'absence réduit à une ligne de journal. |
+| 7. Retours | ✗ → ✓ | Pas de taux de production. Rapport d'absence réduit à une ligne de journal. |
 | 8. Hors ligne | ~ | 4 h à 60 %, sans progression. |
 | Punition de l'absence | ✗ | Coque détruite : 25 % de la cargaison perdue. Sans joueur, un vaisseau qui saute trop loin mourrait en boucle. |
 
@@ -71,12 +71,15 @@ Chaque partie va plus loin et plus vite que la précédente. Le premier prestige
 
 Réglages dans `BAL` : `voidMin`, `voidDiv`, `voidBonus` ; boutique dans `VSHOP`.
 
-Reste à faire : au-delà du Long-courrier, des formes de vaisseau sans fin, pour que les parties longues gardent un objectif de refonte.
+## Phase 3 : finitions (faite)
 
-## Phase 3 : finitions (proposée)
+- **Rapport de retour** : au retour d'une absence ou d'une pause de 5 minutes ou plus, une fenêtre résume la production, les secteurs regagnés et les contrats à encaisser. Un clic la ferme ; elle disparaît seule au bout d'une minute.
+- **Progression du pilote pendant l'absence** : il regagne les secteurs déjà atteints dans la partie (le vaisseau les tient), un saut toutes les 5 minutes, en payant le carburant, sans dépasser son mur ni le prochain vaisseau amiral. Il ne découvre jamais de secteur nouveau hors ligne.
+- **Paliers** : tous les 10 niveaux de laser, de canons ou de blindage, l'effet double (×2 au niveau 10, ×4 au 20…). Le journal annonce le palier.
+- **Achat par lots** : ×1, ×10 (exactement dix niveaux, si on peut les payer) ou max (tout ce qui est payable), pour les améliorations et la recherche.
+- **Temps avant achat** : à côté d'un bouton qu'on ne peut pas encore payer, durée estimée d'après la production de la dernière minute.
+- **Sans fin** :
+  - niveaux de salle sans plafond (au-delà du niveau 3, coût en pièces ×1,8 par niveau ; postes limités à 3) ;
+  - refontes au-delà du Long-courrier : Mk II, Mk III… (coût de la dernière refonte × 2,5 à chaque fois, coque +80, rendement des salles +25 %).
 
-- **Rapport de retour** : fenêtre au retour, avec la production, les secteurs franchis et les contrats remplis.
-- **Paliers** : tous les 10 niveaux d'une amélioration, son effet double.
-- **Achat par lots** : ×1, ×10, max.
-- **Temps avant achat** sur les boutons qu'on ne peut pas encore payer.
-- **Progression hors ligne du pilote** : estimer les secteurs franchis pendant l'absence, plafonnés au mur.
+**Mesures** (même boucle de prestige qu'en phase 2, 12 h) : records 6, 11, 14, 16 puis 19 ; secteur 6 atteint en 1,2 h, puis 0,8 h, 0,3 h et 0,2 h. Sans joueur, rien ne change : une coque détruite, puis attente au mur du secteur 2.

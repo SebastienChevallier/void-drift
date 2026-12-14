@@ -29,7 +29,7 @@ Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence : un quart de 
 
 **Puissance** d'une salle = somme de l'efficacité des membres présents à leur poste × bonus de niveau × état de la salle.
 
-- **Niveaux 1 à 3**, achetés avec des pièces : rendement ×1, ×1,5 puis ×2, et 3 postes au lieu de 2 au niveau 3.
+- **Niveaux sans plafond**, achetés avec des pièces : rendement +50 % par niveau (×1, ×1,5, ×2…), 3 postes au lieu de 2 à partir du niveau 3. Au-delà du niveau 3, le coût est multiplié par 1,8 à chaque niveau.
 - **État 0 à 100 %** : sous 25 %, la salle est **hors service**.
 
 ## Équipage
@@ -133,6 +133,15 @@ Cinq formes, chacune avec plus de salles :
 
 La **refonte** (onglet VSX) conserve les salles construites et leur niveau, et replace l'équipage.
 
+Au-delà du Long-courrier, les refontes continuent : **Mk II, Mk III…** Chacune coûte 2,5 fois la précédente et donne +80 de coque et +25 % de rendement à toutes les salles.
+
+## Améliorations (onglet VSX)
+
+- Laser, canons, blindage : coût géométrique, sans plafond.
+- **Paliers :** tous les 10 niveaux, l'effet double (×2 au niveau 10, ×4 au 20…).
+- **Achat par lots :** ×1, ×10 ou max, aussi pour la recherche.
+- À côté d'un bouton qu'on ne peut pas encore payer : temps estimé d'après la production de la dernière minute.
+
 ## Prestige : dériver dans le Vide
 
 À partir du secteur 6 (onglet OBJ, section « Le Vide »), on peut repartir d'un Moucheron neuf contre des éclats du Vide ◆ : ⌊(secteur record ÷ 4)²⌋. Chaque ◆ gagné donne pour toujours +25 % de production et de dégâts, et la coque encaisse moins (÷√bonus). Les ◆ s'achètent aussi en améliorations permanentes dans la boutique du Vide, sans réduire le bonus : absence plus longue, contrats encaissés et améliorations achetées automatiquement, ressources de départ, vétérans, refontes moins chères. Détails et mesures : `docs/IDLE.md`.
@@ -153,7 +162,7 @@ Dans l'application de bureau, une épave apparaît loin sur le bureau et dérive
 
 ## Progression hors ligne
 
-Au retour, jusqu'à 8 h d'absence sont prises en compte. Production estimée à 60 % du rythme normal : minage, rations, raffinerie, atelier et expérience, plus environ une épave fouillée par minute si quelqu'un est au minage, et la réparation de la coque par les drones. L'équipage revient reposé. Il n'y a pas de combats hors ligne.
+Au retour, jusqu'à 8 h d'absence sont prises en compte (jusqu'à 24 h avec la boutique du Vide). Une fenêtre de rapport résume ce qui s'est passé. Le pilote automatique regagne les secteurs déjà atteints dans la partie, un saut toutes les 5 minutes, sans dépasser son mur ni le prochain vaisseau amiral. Production estimée à 60 % du rythme normal : minage, rations, raffinerie, atelier et expérience, plus environ une épave fouillée par minute si quelqu'un est au minage, et la réparation de la coque par les drones. L'équipage revient reposé. Il n'y a pas de combats hors ligne.
 
 ## Affichage
 
