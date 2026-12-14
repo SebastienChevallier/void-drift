@@ -110,15 +110,15 @@ Trois contrats en cours, renouvelés dès qu'on encaisse : extraire du minerai, 
 
 ### Recherche
 
-Améliorations permanentes payées en **minerai**, 5 niveaux chacune. Coût : 200⛏ × 2,4^niveau (200, 480, 1 152, 2 765, 6 636), soit environ 67 000⛏ pour tout acheter.
+Améliorations permanentes payées en **minerai**, **sans plafond de niveau**. Coût : 200⛏ × 2,4^niveau (200, 480, 1 152, 2 765, 6 636, 15 925…). Le panneau affiche l'effet actuel et celui du niveau suivant.
 
 | Recherche | Effet par niveau |
 |---|---|
 | Forage profond | minage +15 % |
 | Fonderie | fond le minerai en pièces : +0,24⚒/min, 8⛏ la pièce (aussi hors ligne) |
-| Blindage réactif | dégâts à la coque −10 % |
+| Blindage réactif | dégâts à la coque ×0,88 (−12 %, puis −12 % du reste : −47 % au niveau 5) |
 | Agronomie | rations produites +20 % |
-| Propulsion | carburant par saut −15 % (1 au minimum) |
+| Propulsion | carburant par saut ×0,8 (−67 % au niveau 5 ; 1 au minimum) |
 | Essaim de drones | plafond de réparation gratuite +4 % (jusqu'à 100 %), vitesse +50 % |
 
 ## Évolution du vaisseau
@@ -133,19 +133,45 @@ Cinq formes, chacune avec plus de salles :
 
 La **refonte** (onglet VSX) conserve les salles construites et leur niveau, et replace l'équipage.
 
+## Pilote automatique
+
+Engagé par défaut (case dans l'onglet NAV, symbole ⟳ dans la barre). C'est lui qui fait avancer une partie laissée seule.
+
+- **Saut :** après 45 s de calme (aucun ennemi, aucun pirate à bord, aucun feu ni brèche) et avec la coque à 75 % au moins (ou au plafond des drones s'il est plus bas). Le pilote automatique tient lieu de pilote : pas besoin de quelqu'un au pont.
+- **Destination :** la plus sûre selon les besoins. Il évite les repaires pirates et les nébuleuses, préfère les ceintures et les cimetières d'épaves, va vers une géante gazeuse si le carburant manque, vers un comptoir si les rations manquent.
+- **Vaisseau amiral :** le pilote attend qu'il soit abattu.
+- **Mur :** si la coque est détruite, le pilote note le secteur et la **puissance** du vaisseau à ce moment. Il ne repasse plus ce secteur tant que la puissance n'a pas augmenté de 20 %. NAV affiche la progression, par exemple « puissance 110 % / 120 % ».
+  - Puissance = √(coque effective × force de frappe) : coque max, blindage réactif, charges de bouclier, niveau des canons, armureries et taille de l'équipage.
+
 ## Épaves
 
 Dans l'application de bureau, une épave apparaît loin sur le bureau et dérive vers le vaisseau, visible sur le bureau ; une fois en vue, elle suit le défilement de l'espace. Les épaves passent régulièrement (trois fois plus souvent dans un cimetière d'épaves). Un clic les fouille vite ; sinon, **les mineurs les fouillent d'eux-mêmes** tant qu'elles sont visibles, plus lentement. Butin : ferraille, rations, parfois carburant, pièces ou un survivant.
 
 ## Progression hors ligne
 
-Au retour, jusqu'à 4 h d'absence sont prises en compte. Production estimée à 60 % du rythme normal : minage, rations, raffinerie, atelier et expérience, plus environ une épave fouillée par minute si quelqu'un est au minage, et la réparation de la coque par les drones. L'équipage revient reposé. Il n'y a pas de combats hors ligne.
+Au retour, jusqu'à 8 h d'absence sont prises en compte. Production estimée à 60 % du rythme normal : minage, rations, raffinerie, atelier et expérience, plus environ une épave fouillée par minute si quelqu'un est au minage, et la réparation de la coque par les drones. L'équipage revient reposé. Il n'y a pas de combats hors ligne.
+
+## Affichage
+
+- Grands nombres abrégés : 1,23k, 45,6k, 1,23M, puis G, T, P, E et notation scientifique.
+- Au survol d'une ressource dans la barre : production nette par minute, mesurée sur la dernière minute.
 
 ## Équilibrage
 
 Les réglages principaux sont regroupés dans la table `BAL`, en tête du script de `void-drift.html`.
 
-Objectif : **une partie laissée seule sur le bureau survit et accumule des ressources**, sans progresser de secteur ni de vaisseau ; les décisions du joueur et ses clics font avancer. Mesures en simulation accélérée sur 6 h de jeu :
+Mesures avec le pilote automatique, simulation accélérée de 6 h :
+
+| Profil | Coques détruites | Secteur | Évolution |
+|---|---|---|---|
+| Aucune action | 1 | bloqué au mur du secteur 2, accumule ≈ 24 000⛏ | reste au Moucheron |
+| Une décision toutes les 10 min (construit, recrute, achète tout ce qu'il peut) | 10 | jusqu'au secteur 7, plafonne entre 4 et 6 | Explorateur ; canons niv. 14, recherche 5 partout |
+
+Sans joueur, la partie ne meurt plus en boucle : elle attend au mur avec ses ressources, qu'il suffit de dépenser au retour. Avec un joueur, elle progresse puis plafonne : c'est le mur qu'une boucle de prestige doit casser (voir `docs/IDLE.md`).
+
+Mesures plus anciennes, avant le pilote automatique :
+
+Objectif d'alors : une partie laissée seule survit et accumule des ressources, sans progresser de secteur ni de vaisseau.
 
 | Profil | Coques détruites | Morts | Minerai | Ferraille | Évolution |
 |---|---|---|---|---|---|
@@ -157,4 +183,4 @@ Objectif : **une partie laissée seule sur le bureau survit et accumule des ress
 
 Les contrats et la recherche absorbent le minerai et fournissent les pièces qui manquaient : le profil léger atteint une forme de vaisseau de plus en 6 h. Une partie sans joueur n'est pas changée (0 coque détruite), elle accumule seulement des contrats remplis non encaissés.
 
-Réglages dans `BAL` : `techBase`, `techGrowth`, `foundry`, `foundryOre`, `bossEvery`, `bossHp`.
+Réglages dans `BAL` : `techBase`, `techGrowth`, `foundry`, `foundryOre`, `bossEvery`, `bossHp`, `offlineCap`, `autoCalm`, `autoHull`, `autoRetry`.
