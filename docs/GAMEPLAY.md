@@ -76,6 +76,9 @@ Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence : un quart de 
   - **Chasseur :** fragile, tire souvent.
   - **Canonnière** (à partir du secteur 2) : résistante, tirs lourds qui provoquent incendies et brèches.
   - **Abordeur** (à partir du secteur 3) : ne tire pas, s'arrime et dépose 2 ou 3 pirates dans une salle.
+  - **Intercepteur** (à partir du secteur 6) : fragile, zigzague vite, tire souvent et **esquive un tir sur trois**.
+  - **Porte-drones** (à partir du secteur 9) : ne tire pas, mais lâche un **drone** toutes les 6 s (3 au plus en même temps). Butin ×3.
+  - **Croiseur blindé** (à partir du secteur 12) : tirs lourds, **ne subit que la moitié des dégâts**. Butin ×4.
 - **Un tir qui touche** consomme d'abord une charge de bouclier, sinon peut être esquivé par le pilote. Sinon il abîme la coque **et une salle précise** : risque d'**incendie**, de **brèche** et de blessés.
 - **Incendie :** il grandit, abîme la salle, la coque et les occupants, et peut se propager à la salle voisine. Il s'éteint seul quand la salle est détruite (plus rien à brûler).
 - **Brèche :** elle vide l'oxygène et blesse les occupants, mais le vide éteint le feu. Elle se colmate seule en 2 minutes environ ; l'équipage va beaucoup plus vite.
@@ -95,8 +98,11 @@ Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence : un quart de 
   - **Signal inconnu :** un événement à l'arrivée.
   - **Géante gazeuse :** écopage d'hydrogène, le carburant remonte de lui-même (0,02 par seconde).
   - **Trou noir :** astéroïdes attirés en nombre, minerai ×1,3, pirates rares.
+  - **Champ de reliques** (à partir du secteur 3) : épaves deux fois plus fréquentes, 40 % de chance de relique à chaque fouille.
+  - **Tempête solaire :** production +50 % (minage, rations, raffinerie, atelier, fonderie), boucliers coupés, pirates rares.
+  - **Station abandonnée :** butin à l'arrivée (ferraille et pièces), mais une vague pirate arrive 6 s plus tard.
 - **Décor :** chaque secteur a sa propre scène, adaptée au lieu : planète (géante gazeuse à anneaux, tellurique, océan, glacée, volcanique), lune, trou noir, galaxie spirale, soleil lointain, pulsar, comète de passage. L'astre principal apparaît près du vaisseau ; les autres sont dispersés sur le bureau, à découvrir en déplaçant les fenêtres. Son nom s'affiche dans NAV et dans le Plan. Réglage FX › Décor : complet, discret ou aucun.
-- **Événements à choix**, toutes les 2 à 5 minutes hors combat : capsule de survie, vaisseau fantôme, colporteur, micrométéores, fièvre, rançon pirate, anomalie, anniversaire, conteneur. Certains choix exigent une salle active.
+- **Événements à choix**, toutes les 2 à 5 minutes hors combat : capsule de survie, vaisseau fantôme, colporteur, micrométéores, fièvre, rançon pirate, anomalie, anniversaire, conteneur. Nouveaux : antiquaire (une relique contre de la ferraille), baleine du vide (la suivre, la harponner ou la regarder passer), balise pirate (embuscade ou ferraille), champ de cristaux (beaucoup de minerai, risque d'incendie au minage). Certains choix exigent une salle active.
 
 ## Objectifs (onglet OBJ)
 
@@ -145,6 +151,33 @@ Au-delà du Long-courrier, les refontes continuent : **Mk II, Mk III…** Chacun
 ## Prestige : dériver dans le Vide
 
 À partir du secteur 6 (onglet OBJ, section « Le Vide »), on peut repartir d'un Moucheron neuf contre des éclats du Vide ◆ : ⌊(secteur record ÷ 4)²⌋. Chaque ◆ gagné donne pour toujours +25 % de production et de dégâts, et la coque encaisse moins (÷√bonus). Les ◆ s'achètent aussi en améliorations permanentes dans la boutique du Vide, sans réduire le bonus : absence plus longue, contrats encaissés et améliorations achetées automatiquement, ressources de départ, vétérans, refontes moins chères. Détails et mesures : `docs/IDLE.md`.
+
+## Collection (onglet COL)
+
+### Reliques
+
+Douze trouvailles uniques, chacune avec un effet. Elles restent jusqu'au prochain prestige : chaque partie est une nouvelle chasse.
+
+- **Sources :** épaves (4 % de chance, 40 % dans un champ de reliques), soute d'un vaisseau amiral abattu (garantie), antiquaire. Une relique en double est revendue.
+
+| Relique | Effet |
+|---|---|
+| Cristal chantant | minage +25 % |
+| Cœur de moteur ancien | carburant par saut −1 |
+| Idole du contrebandier | butin des pirates +30 % |
+| Graine stellaire | rations +40 % |
+| Carte des courants | pilote automatique : saute après 20 s de calme au lieu de 45 |
+| Plaque de coque vivante | coque max +15 % |
+| Canon à plasma relique | dégâts +20 % |
+| Boussole du Vide | éclats ◆ du prochain prestige +25 % |
+| Médaillon de l'amiral | moral +10 |
+| Fourneau nain | fonderie ×2 |
+| Aimant gravitationnel | les mineurs fouillent les épaves 2× plus vite |
+| Horloge figée | production d'absence 90 % au lieu de 60 % |
+
+### Succès
+
+Trente et un succès **permanents**, conservés au prestige. Chacun donne +2 % de production et de dégâts. Ils portent sur le secteur atteint (5, 10, 15, 20, 30), les pirates abattus (10 à 5 000, au total), les amiraux, les épaves fouillées, les sauts, le minerai extrait (100k à 1G), les prestiges, les reliques réunies dans une partie, le Long-courrier, la refonte Mk II et un équipage de 8.
 
 ## Pilote automatique
 
