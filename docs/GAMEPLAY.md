@@ -133,6 +133,10 @@ Cinq formes, chacune avec plus de salles :
 
 La **refonte** (onglet VSX) conserve les salles construites et leur niveau, et replace l'équipage.
 
+## Prestige : dériver dans le Vide
+
+À partir du secteur 6 (onglet OBJ, section « Le Vide »), on peut repartir d'un Moucheron neuf contre des éclats du Vide ◆ : ⌊(secteur record ÷ 4)²⌋. Chaque ◆ gagné donne pour toujours +25 % de production et de dégâts, et la coque encaisse moins (÷√bonus). Les ◆ s'achètent aussi en améliorations permanentes dans la boutique du Vide, sans réduire le bonus : absence plus longue, contrats encaissés et améliorations achetées automatiquement, ressources de départ, vétérans, refontes moins chères. Détails et mesures : `docs/IDLE.md`.
+
 ## Pilote automatique
 
 Engagé par défaut (case dans l'onglet NAV, symbole ⟳ dans la barre). C'est lui qui fait avancer une partie laissée seule.
@@ -167,7 +171,7 @@ Mesures avec le pilote automatique, simulation accélérée de 6 h :
 | Aucune action | 1 | bloqué au mur du secteur 2, accumule ≈ 24 000⛏ | reste au Moucheron |
 | Une décision toutes les 10 min (construit, recrute, achète tout ce qu'il peut) | 10 | jusqu'au secteur 7, plafonne entre 4 et 6 | Explorateur ; canons niv. 14, recherche 5 partout |
 
-Sans joueur, la partie ne meurt plus en boucle : elle attend au mur avec ses ressources, qu'il suffit de dépenser au retour. Avec un joueur, elle progresse puis plafonne : c'est le mur qu'une boucle de prestige doit casser (voir `docs/IDLE.md`).
+Sans joueur, la partie ne meurt plus en boucle : elle attend au mur avec ses ressources, qu'il suffit de dépenser au retour. Avec un joueur, elle progresse puis plafonne : c'est le mur que le prestige permet de casser (voir `docs/IDLE.md`).
 
 Mesures plus anciennes, avant le pilote automatique :
 

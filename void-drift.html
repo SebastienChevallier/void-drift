@@ -153,6 +153,8 @@ const BAL = {
   autoSalvage: 0.45,       // points de fouille par seconde et par unité de puissance de minage
   // idle : absence prise en compte, pilote automatique (calme requis avant un saut, coque minimale)
   offlineCap: 8 * 3600, autoCalm: 45, autoHull: 0.75, autoRetry: 1.2,
+  // prestige : secteur minimal, éclats = ⌊(secteur max ÷ voidDiv)²⌋, bonus par éclat gagné (au total)
+  voidMin: 6, voidDiv: 4, voidBonus: 0.25,
 };
 
 // ---------- Canvas 2D : fond et effets ----------
@@ -980,6 +982,7 @@ const DEF = () => ({
   rooms: ['mining', 'bridge'], rl: [1, 1], rh: [100, 100], fire: [0, 0], breach: [0, 0],
   lv: { laser: 1, guns: 1, hull: 1 }, crew: twoCrew(),
   shield: 0, autoPost: true, tech: {}, contracts: [], bossDone: 0, kills: 0, evT: 150, node: 'calme', next: null, event: null, evName: '', journal: [], cheer: 0, grief: 0, lastSave: Date.now(),
+  maxSec: 1, void: 0, voidEarned: 0, vshop: {}, runs: 0, bestSector: 1,
 });
 // chargement tolérant : sauvegarde principale, puis copie de secours, puis ancienne version, sinon nouvelle partie
 function loadSave() {
@@ -1009,6 +1012,44 @@ function migrate() {
 migrate();
 if (S.auto == null) S.auto = true;   // pilote automatique engagé par défaut (aussi pour une ancienne sauvegarde)
 S.fx = Object.assign({ edge: 1, gamma: 1, bloom: 1, scan: 1, glitch: 1, mode: 0, decor: 0, rendu: 0, fond: 0, suivi: 0, secousse: 1 }, S.fx || {});
+// ---------- Prestige : dériver dans le Vide ----------
+// À partir du secteur 8, on abandonne le vaisseau pour un Moucheron neuf, contre des éclats du Vide ◆.
+// Chaque éclat gagné (au total, même dépensé) : +25 % de production et de dégâts ; la coque encaisse ÷√bonus.
+// Les éclats se dépensent dans la boutique du Vide (effets permanents) sans réduire le bonus.
+const VSHOP = {
+  absence:  { n: 'Mémoire du Vide',  max: 4,  cost: lv => 2 * 2 ** lv,  d: lv => `absence prise en compte ${8 + 4 * lv} h` },
+  contrats: { n: 'Courtier',         max: 1,  cost: () => 3,           d: () => 'contrats remplis encaissés automatiquement' },
+  achats:   { n: 'Intendant',        max: 1,  cost: () => 5,           d: () => 'achète seul laser, canons et blindage, en gardant 25 % de réserve' },
+  depart:   { n: 'Cale pleine',      max: 10, cost: lv => lv + 1,      d: lv => `départ : +${200 * lv}⛏ +${60 * lv}⚙ +${4 * lv}▲ +${3 * lv}⚒` },
+  veteran:  { n: 'Vétérans',         max: 2,  cost: lv => [4, 10][lv], d: lv => `${lv} membre${lv > 1 ? 's' : ''} d'équipage gardé${lv > 1 ? 's' : ''} (les plus expérimentés)` },
+  refonte:  { n: 'Chantier du Vide', max: 3,  cost: lv => 2 * (lv + 1), d: lv => `refontes −${Math.round((1 - 0.85 ** lv) * 100)} %` },
+};
+const vs = k => (S.vshop && S.vshop[k]) || 0;
+const vMul = () => 1 + BAL.voidBonus * (S.voidEarned || 0);
+const voidGain = () => (S.maxSec || 1) >= BAL.voidMin ? Math.floor(((S.maxSec || 1) / BAL.voidDiv) ** 2) : 0;
+const offlineCap = () => BAL.offlineCap + 4 * 3600 * vs('absence');
+const evolveCost = () => { const c = EVOLVE[S.tier + 1]; if (!c) return null; const f = 0.85 ** vs('refonte'), r = {}; for (const k in c) r[k] = Math.ceil(c[k] * f); return r; };
+const xpSum = cr => Object.values(cr.xp || {}).reduce((a, b) => a + b, 0);
+function prestige() {
+  const g = voidGain(); if (!g) return;
+  const N = DEF();
+  Object.assign(N, {
+    void: (S.void || 0) + g, voidEarned: (S.voidEarned || 0) + g, vshop: S.vshop || {}, runs: (S.runs || 0) + 1,
+    bestSector: Math.max(S.bestSector || 0, S.maxSec || 1), fx: S.fx, cell: S.cell, auto: S.auto, autoPost: S.autoPost, journal: S.journal,
+  });
+  const lv = (N.vshop.depart || 0);
+  N.ore += 200 * lv; N.scrap += 60 * lv; N.fuel += 4 * lv; N.parts += 3 * lv;
+  // vétérans : les plus expérimentés gardent nom, trait et compétences, dans un corps neuf
+  S.crew.slice().sort((a, b) => xpSum(b) - xpSum(a)).slice(0, N.vshop.veteran || 0)
+    .forEach((v, i) => Object.assign(N.crew[i], { name: v.name, trait: v.trait, xp: v.xp }));
+  const was = S.maxSec;
+  S = N; ensureContracts();
+  log(`DÉRIVE DANS LE VIDE depuis le secteur ${was} : +${g}◆ (${S.void}◆, production et dégâts ×${vMul().toFixed(1).replace('.', ',')}).`);
+  // la page continue de tourner jusqu'au rechargement : on arrête la simulation et on vide la scène de l'ancien vaisseau
+  halted = true; boarders = []; enemies = []; bullets = []; wreck = null; target = null;
+  save(); saveT = 1e9; location.reload();
+}
+let halted = false;
 const hullMax = () => 60 + S.lv.hull * 40 + S.tier * 40;
 const nRooms = type => S.rooms.filter(r => r === type).length;
 const crewCap = () => 2 + 3 * nRooms('quarters');
@@ -1680,7 +1721,7 @@ function hitShip(b) {
   if (S.shield >= 1) { S.shield -= 1; shieldHit = 0.5; burst(p, '120,200,255', 8, 40); shakeWin(1.5, 0.12); return; }
   if (Math.random() < Math.min(0.45, workers('bridge') * 0.12)) { burst(p, '120,200,255', 5); return; }   // esquive du pilote
   const k = b.heavy ? 1.8 : 1, si = b.si;
-  S.hull -= (3 + S.sector * 1.5) * k * armorMul(); shake = 0.3; glitch = Math.max(glitch, 0.15);
+  S.hull -= (3 + S.sector * 1.5) * k * armorMul() / Math.sqrt(vMul()); shake = 0.3; glitch = Math.max(glitch, 0.15);
   shakeWin(b.heavy ? 7 : 3, b.heavy ? 0.35 : 0.18);
   burst(p, '255,180,60', 14);
   if (si != null && si < S.rh.length) {
@@ -1778,15 +1819,15 @@ const rateTip = k => { const r = ratePerMin(k); return `title="${r >= 0 ? '+' : 
 function fmtDur(s) { const h = Math.floor(s / 3600), m = Math.round(s % 3600 / 60); return h ? `${h} h ${String(m).padStart(2, '0')}` : `${m} min`; }
 function offline(sec, why = 'Pendant ton absence') {
   if (ROLE !== 'ship') return;
-  sec = Math.min(BAL.offlineCap, sec);
+  sec = Math.min(offlineCap(), sec);
   if (!(sec >= 60)) return;
   // production estimée à 60 % : l'équipage alterne travail et repos
-  const P = type => S.crew.filter(cr => working(cr) && S.rooms[cr.room] === type).reduce((s, cr) => s + eff(cr, type) * lvMul(cr.room) * roomOK(cr.room), 0) * 0.6;
+  const P = type => S.crew.filter(cr => working(cr) && S.rooms[cr.room] === type).reduce((s, cr) => s + eff(cr, type) * lvMul(cr.room) * roomOK(cr.room), 0) * 0.6 * vMul();
   const g = { ore: P('mining') * 2.2 * S.lv.laser * 0.5 * (1 + 0.15 * tl('forage')) * sec };
   const eat = S.crew.reduce((s, cr) => s + (cr.trait === 'frugal' ? 0.5 : 1), 0) * 0.02;
   // épaves fouillées par les mineurs : environ une par minute, rendement moyen d'une fouille
   const wrecks = P('mining') > 0 ? sec / 60 : 0;
-  g.scrap = wrecks * (10 * S.sector + 5); S.scrap += g.scrap;
+  g.scrap = wrecks * (10 * S.sector + 5) * vMul(); S.scrap += g.scrap;
   g.food = (P('galley') * 0.12 * (1 + 0.2 * tl('culture')) - eat) * sec + wrecks * 10;
   S.hull = Math.max(S.hull, Math.min(hullMax() * droneCap(), S.hull + BAL.droneRepair * (1 + 0.5 * tl('drones')) * sec));
   S.ore += g.ore; prog('mine', Math.floor(g.ore)); prog('wreck', Math.floor(wrecks));
@@ -1826,9 +1867,22 @@ function autopilot(dt) {
   doAction('jump', { j: opts[0].j, auto: true });
 }
 
+// automatisations achetées dans la boutique du Vide : encaissement des contrats, achat des améliorations
+let vaT = 5;
+function voidAutomation(dt) {
+  if ((vaT -= dt) > 0) return; vaT = 5;
+  if (vs('contrats')) S.contracts.forEach((c, i) => { if (c.p >= c.goal) doAction('claim', { k: i }); });
+  if (vs('achats')) {
+    const ok = c => RES_KEYS.every(k => (c[k] || 0) <= S[k] * 0.75);
+    const best = Object.keys(lvCost).map(k => ({ k, c: lvCost[k]() })).filter(o => ok(o.c)).sort((a, b) => RES_KEYS.reduce((s, r) => s + (a.c[r] || 0), 0) - RES_KEYS.reduce((s, r) => s + (b.c[r] || 0), 0))[0];
+    if (best) doAction('up', { k: best.k });
+  }
+}
+
 // ---------- Simulation ----------
 function update(dt) {
-  trackRates(dt); autopilot(dt);
+  trackRates(dt); autopilot(dt); voidAutomation(dt);
+  if (S.sector > (S.maxSec || 1)) S.maxSec = S.sector;
   t += dt; shake = Math.max(0, shake - dt); glitch = Math.max(0, glitch - dt); shieldHit = Math.max(0, shieldHit - dt);
   if (Math.random() < 0.003) glitch = 0.06 + Math.random() * 0.12;
   manualCd -= dt;
@@ -1899,11 +1953,11 @@ function update(dt) {
   if (S.hull < hullMax() && eng > 0 && S.scrap > 0) { const rep = Math.min(hullMax() - S.hull, eng * 0.8 * dt); S.hull += rep; S.scrap = Math.max(0, S.scrap - rep * 0.3); }
   if (med > 0) { const w = S.crew.filter(cr => cr.hp < hpMax(cr)).sort((a, b) => a.hp - b.hp)[0]; if (w) w.hp = Math.min(hpMax(w), w.hp + med * 5 * dt); }
   const eat = S.crew.reduce((s, cr) => s + (cr.trait === 'frugal' ? 0.5 : 1), 0) * 0.02;
-  S.food += (workers('galley') * 0.12 * (1 + 0.2 * tl('culture')) - eat) * dt;
+  S.food += (workers('galley') * 0.12 * (1 + 0.2 * tl('culture')) * vMul() - eat) * dt;
   if (S.food <= 0) { S.food = 0; S.crew.forEach(cr => { if (cr.hp > hpMax(cr) * BAL.starveFloor) cr.hp -= 0.3 * dt; }); if (Math.random() < dt * 0.05) log('Plus de rations ! L\'équipage a faim.'); }
-  const ro = Math.min(S.ore, workers('refinery') * 0.5 * dt); S.ore -= ro; S.fuel += ro * 0.2;
-  const ws = Math.min(S.scrap, workers('workshop') * 0.4 * dt); S.scrap -= ws; S.parts += ws * 0.12;
-  const fo = tl('fonderie') * BAL.foundry * dt; if (fo && S.ore >= fo * BAL.foundryOre) { S.ore -= fo * BAL.foundryOre; S.parts += fo; }
+  const ro = Math.min(S.ore, workers('refinery') * 0.5 * vMul() * dt); S.ore -= ro; S.fuel += ro * 0.2;
+  const ws = Math.min(S.scrap, workers('workshop') * 0.4 * vMul() * dt); S.scrap -= ws; S.parts += ws * 0.12;
+  const fo = tl('fonderie') * BAL.foundry * vMul() * dt; if (fo && S.ore >= fo * BAL.foundryOre) { S.ore -= fo * BAL.foundryOre; S.parts += fo; }
   const shp = workers('shield');
   S.smax = S.node === 'nebuleuse' ? 0 : Math.floor(shp * 1.5);
   S.shield = Math.min(S.smax, S.shield + shp * 0.2 * dt);
@@ -1943,7 +1997,7 @@ function update(dt) {
   }
   for (const a of asteroids) {
     a.x += a.vx * dt; a.z += a.vz * dt; a.rot += a.vr * dt; a.flash -= dt;
-    if (a === target && miners > 0) { a.hp -= miners * 2.5 * S.lv.laser * (1 + 0.15 * tl('forage')) * dt; if (Math.random() < dt * 25) burst([a.x, a.y, a.z], '255,200,90', 1, 30); }
+    if (a === target && miners > 0) { a.hp -= miners * 2.5 * S.lv.laser * (1 + 0.15 * tl('forage')) * vMul() * dt; if (Math.random() < dt * 25) burst([a.x, a.y, a.z], '255,200,90', 1, 30); }
   }
   for (const a of asteroids.filter(a => a.hp <= 0)) { const gain = Math.round(a.max * 0.9 * oreMul); S.ore += gain; prog('mine', gain); log(`+${gain}⛏`); burst([a.x, a.y, a.z], '200,160,110', 26, 50); }
   for (const a of asteroids) if (a.hp <= 0 || gone([a.x, a.y, a.z], 40, [a.vx, 0, a.vz])) { a.dead = true; freeMesh(a.mesh); }
@@ -2024,14 +2078,14 @@ function update(dt) {
   for (const b of bullets) {
     b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.life -= dt;
     if (b.f) {
-      for (const e of enemies) if (Math.hypot(e.x - b.x, e.y - b.y, e.z - b.z) < (e.type === 'amiral' ? 22 : 10)) { e.hp -= b.dmg; e.flash = 0.1; b.dead = true; burst([b.x, b.y, b.z], '90,230,255', 6); break; }
+      for (const e of enemies) if (Math.hypot(e.x - b.x, e.y - b.y, e.z - b.z) < (e.type === 'amiral' ? 22 : 10)) { e.hp -= b.dmg * vMul(); e.flash = 0.1; b.dead = true; burst([b.x, b.y, b.z], '90,230,255', 6); break; }
       if (b.life < -2) b.dead = true;
     } else if (b.life <= 0) { b.dead = true; hitShip(b); }
   }
   bullets = bullets.filter(b => !b.dead);
   const loot = S.node === 'pirate' ? 1.5 : 1;
   for (const e of enemies.filter(e => e.hp <= 0)) {
-    const s = Math.round(4 * S.sector * loot * (e.type === 'canonniere' ? 2 : e.type === 'amiral' ? 8 : 1)); S.scrap += s; S.ore += 2 * S.sector;
+    const s = Math.round(4 * S.sector * loot * (e.type === 'canonniere' ? 2 : e.type === 'amiral' ? 8 : 1) * vMul()); S.scrap += s; S.ore += 2 * S.sector;
     let m = `${ETYPE[e.type].n} détruit(e). +${s}⚙`;
     S.kills = (S.kills || 0) + 1; prog('kill');
     if (e.type === 'amiral') {
@@ -2051,7 +2105,7 @@ function update(dt) {
     const def = S.crew.filter(cr => cr.in === i);
     b.cd -= dt;
     if (b.cd <= 0 && def.length) { const v = def[Math.random() * def.length | 0]; v.hp -= 8 + S.sector * 1.5; b.cd = 1.4; burst(sw([v.x, v.y + 4, v.z]), '255,60,60', 4, 15); }
-    b.hp -= def.reduce((sum, cr) => sum + eff(cr, 'guns') * (cr.task === 'fight' ? 8 : 4), 0) * dt;
+    b.hp -= def.reduce((sum, cr) => sum + eff(cr, 'guns') * (cr.task === 'fight' ? 8 : 4), 0) * vMul() * dt;
     if (S.rh[i] <= 0 && Math.random() < dt * 0.3) b.slot = Math.random() * tr.slots.length | 0;
     // déambulation dans la salle
     const sd = tr.slots[b.slot];
@@ -2072,7 +2126,7 @@ function update(dt) {
 }
 
 function lootWreck(auto) {
-  const s = 10 * S.sector + (Math.random() * 10 | 0), fd = 6 + (Math.random() * 8 | 0); S.scrap += s; S.food += fd;
+  const s = Math.round((10 * S.sector + (Math.random() * 10 | 0)) * vMul()), fd = 6 + (Math.random() * 8 | 0); S.scrap += s; S.food += fd;
   let m = `Épave fouillée${auto ? ' par les mineurs' : ''} : +${s}⚙ +${fd}♣`;
   if (Math.random() < 0.4) { S.fuel += 2; m += ' +2▲'; }
   if (Math.random() < 0.3) { S.parts += 1; m += ' +1⚒'; }
@@ -2190,7 +2244,7 @@ function evolve() {
   log(`REFONTE TERMINÉE : ${next.name}, ${next.nod}.`); shakeWin(8, 0.7);
 }
 // puissance du vaisseau, pour le pilote automatique : coque effective × force de frappe (racine du produit)
-const shipPower = () => Math.sqrt(hullMax() / armorMul() * (1 + 0.15 * (S.smax || 0)) * S.lv.guns * (1 + 0.5 * nRooms('guns')) * (1 + 0.1 * S.crew.length));
+const shipPower = () => Math.sqrt(hullMax() / armorMul() * Math.sqrt(vMul()) * (1 + 0.15 * (S.smax || 0)) * S.lv.guns * vMul() * (1 + 0.5 * nRooms('guns')) * (1 + 0.1 * S.crew.length));
 // le mur du pilote automatique est levé quand le vaisseau est nettement plus fort qu'au moment de l'échec
 function doAction(a, d) {
   actionCore(a, d);
@@ -2208,7 +2262,9 @@ function actionCore(a, d) {
   if (a === 'recruit') { const rc = recruitCost(); if (canPay(rc) && S.crew.length < crewCap()) { pay(rc); const c = newCrew(-1); placeCrew(c); S.crew.push(c); log(`${c.name} (${TRAITS[c.trait].n}) rejoint l'équipage.`); } }
   if (a === 'up') { const cc = lvCost[d.k](); if (canPay(cc)) { pay(cc); S.lv[d.k]++; if (d.k === 'hull') S.hull = hullMax(); log(`${LVN[d.k]} amélioré(e).`); } }
   if (a === 'upg') { const i = +d.s, c = upgCost(i); if (S.rooms[i] && S.rl[i] < 3 && canPay(c)) { pay(c); S.rl[i]++; log(`${rname(i)} passe au niveau ${S.rl[i]}.`); } }
-  if (a === 'evolve') { const ec = EVOLVE[S.tier + 1]; if (ec && canPay(ec)) { pay(ec); evolve(); } }
+  if (a === 'evolve') { const ec = evolveCost(); if (ec && canPay(ec)) { pay(ec); evolve(); } }
+  if (a === 'prestige') { if (d.ok && Date.now() - (S.voidAsk || 0) < 5000) prestige(); else S.voidAsk = Date.now(); }
+  if (a === 'vbuy') { const o = VSHOP[d.k], lv = vs(d.k); if (o && lv < o.max && (S.void || 0) >= o.cost(lv)) { S.void -= o.cost(lv); S.vshop = S.vshop || {}; S.vshop[d.k] = lv + 1; log(`Boutique du Vide : ${o.n} niveau ${lv + 1}.`); } }
   if (a === 'build') { const ty = d.k, s = +d.s, rc = roomCost(ty); if (canPay(rc) && s >= 0 && !S.rooms[s]) { pay(rc); S.rooms[s] = ty; S.rl[s] = 1; S.rh[s] = 100; glitch = 0.3; log(`${ROOMDEF[ty].label} construite.`); if (ROLE === 'ship' && tab) setTab(null); } }
   if (a === 'jump') {
     const c = S.next[+d.j];
@@ -2243,12 +2299,29 @@ function actionCore(a, d) {
 }
 
 // ---------- Panneaux d'interface (menu déroulant du vaisseau et fenêtre Plan) ----------
+
+function voidHTML() {
+  const g = voidGain(), conf = Date.now() - (S.voidAsk || 0) < 5000;
+  let h = `<h4 style="margin-top:4px;color:#c9f">Le Vide <span class="dim">· ◆${fmtN(S.void || 0)} · production et dégâts ×${vMul().toFixed(1).replace('.', ',')}</span></h4>`;
+  if (!S.voidEarned && !g) return h + `<div class="dim">Au secteur ${BAL.voidMin}, tu pourras dériver dans le Vide : repartir d'un vaisseau neuf contre des éclats ◆, +${Math.round(BAL.voidBonus * 100)} % de production et de dégâts chacun, pour toujours. Record de cette partie : secteur ${S.maxSec || 1}.</div>`;
+  h += `<div class="row">${btn(conf ? `⚠ Confirmer : tout recommencer pour +${g}◆` : `◆ Dériver dans le Vide : +${g}◆`, `data-a="prestige"${conf ? ' data-ok="1"' : ''}`, g > 0, conf ? 'style="color:#f9c"' : '')}</div>`;
+  h += `<div class="dim">${g ? `record de la partie : secteur ${S.maxSec}` : `à partir du secteur ${BAL.voidMin} (record : ${S.maxSec || 1})`} · gain ⌊(secteur ÷ ${BAL.voidDiv})²⌋ : ${[6, 8, 12, 16, 20].map(x => `S${x} ${Math.floor((x / BAL.voidDiv) ** 2)}◆`).join(', ')}</div>`;
+  h += `<div class="dim">On garde les ◆ et la boutique ; secteur, vaisseau, ressources, améliorations et recherche repartent de zéro.</div>`;
+  for (const [k, o] of Object.entries(VSHOP)) {
+    const lv = vs(k), c = lv < o.max ? o.cost(lv) : 0;
+    h += `<div class="row" style="flex-wrap:nowrap"><span style="flex:1">${o.n} <span style="color:#c9f">${lv}/${o.max}</span></span>` +
+      (lv < o.max ? btn(`${c}◆`, `data-a="vbuy" data-k="${k}"`, (S.void || 0) >= c) : '<span class="dim">max</span>') + `</div>` +
+      `<div class="dim" style="margin:-3px 0 2px">${lv ? o.d(lv) + (lv < o.max ? ' · ' : '') : ''}${lv < o.max ? 'suivant : ' + o.d(lv + 1) : ''}</div>`;
+  }
+  return h + `<div class="dim">Le bonus compte tous les ◆ gagnés : les dépenser ne le réduit pas.</div>`;
+}
 function bar(v, max, n = 10) { const k = Math.max(0, Math.min(n, Math.round(v / max * n))); return '█'.repeat(k) + '░'.repeat(n - k); }
 const btn = (label, attrs, ok = true, extra = '') => `<span class="btn ${ok ? '' : 'off'}" ${attrs} ${extra}>${label}</span>`;
 const resLine = () =>
   `<span class="ore" ${rateTip('ore')}>⛏${fmtN(S.ore)}</span><span class="scr" ${rateTip('scrap')}>⚙${fmtN(S.scrap)}</span><span style="color:#f8c" ${rateTip('fuel')}>▲${fmtN(S.fuel)}</span>` +
   `<span style="color:#9e6" ${rateTip('food')}>♣${fmtN(S.food)}</span><span style="color:#eb8" ${rateTip('parts')}>⚒${fmtN(S.parts)}</span>` +
   (S.auto ? `<span style="color:#8fe" title="pilote automatique">⟳</span>` : '') +
+  (S.voidEarned ? `<span style="color:#c9f" title="éclats du Vide : production et dégâts ×${vMul().toFixed(1)}">◆${fmtN(S.void || 0)}</span>` : '') +
   (S.o2 < 60 ? `<span class="o2" style="color:${S.o2 < 25 ? '#f55' : ''}">O₂${Math.round(S.o2)}%</span>` : '') +
   `<span class="hul">◈${Math.ceil(S.hull)}/${hullMax()}</span>` + (S.smax ? `<span style="color:#6cf">◎${Math.floor(S.shield)}/${S.smax}</span>` : '') +
   `<span>☺${S.crew.length}/${crewCap()}</span>` +
@@ -2282,7 +2355,7 @@ function panelHTML(tb) {
       h += `<div class="row"><span style="width:130px;color:rgb(${ROOMDEF[ty].col})">${i + 1}. ${ROOMDEF[ty].label} ${'★'.repeat(S.rl[i])}</span>` +
         (S.rl[i] < 3 ? btn(`niv.${S.rl[i] + 1} ${fmt(c)}`, `data-a="upg" data-s="${i}"`, canPay(c)) : '<span class="dim">max</span>') + `</div>`;
     });
-    if (nx) { const ec = EVOLVE[S.tier + 1]; h += `<div class="row" style="margin-top:4px">${btn(`⟁ Refonte : ${nx.name} ${fmt(ec)}`, 'data-a="evolve"', canPay(ec))}</div><div class="dim">${nx.nod} · ${nx.slots.length} salles</div>`; }
+    if (nx) { const ec = evolveCost(); h += `<div class="row" style="margin-top:4px">${btn(`⟁ Refonte : ${nx.name} ${fmt(ec)}`, 'data-a="evolve"', canPay(ec))}</div><div class="dim">${nx.nod} · ${nx.slots.length} salles</div>`; }
     else h += `<div class="dim">Forme ultime atteinte.</div>`;
   } else if (tb === 'nav') {
     h += `<h4>Secteur ${S.sector} · ${NODES[S.node].n} <span class="dim">· ${NODES[S.node].d}</span></h4>` + (S.scene ? `<div class="dim">en vue : ${S.scene.name}</div>` : '');
@@ -2313,6 +2386,7 @@ function panelHTML(tb) {
         btn(`▲ ${fmt(c)}`, `data-a="tech" data-k="${k}"`, canPay(c)) + `</div>` +
         `<div class="dim" style="margin:-3px 0 2px">${lv ? o.d(lv) + ' · ' : ''}niv. ${lv + 1} : ${o.d(lv + 1)}</div>`;
     }
+    h += voidHTML();
     let nb = Math.ceil(S.sector / BAL.bossEvery) * BAL.bossEvery; if (nb <= (S.bossDone || 0)) nb = Math.floor(S.bossDone / BAL.bossEvery + 1) * BAL.bossEvery;
     h += `<div class="dim" style="margin-top:4px">${bossSector() ? '☠ Un vaisseau amiral garde ce secteur.' : `Prochain vaisseau amiral : secteur ${nb}.`} Pirates abattus : ${S.kills || 0}.</div>`;
   } else if (tb === 'fx') {
@@ -2581,6 +2655,7 @@ addEventListener('beforeunload', () => { if (ROLE === 'ship' && saveT < 1e8) sav
 const STEP = 1 / 60, MAX_CATCHUP = 5, GAP_OFFLINE = 60;
 let simAcc = 0, simLast = Date.now(), lastFrameAt = Date.now(), simCatchup = false;
 function simTick() {
+  if (halted) return;   // prestige en cours : la page va se recharger
   const now = Date.now();
   let el = (now - simLast) / 1000; simLast = now;
   if (!(el > 0)) el = 0;                                   // horloge reculée : on ignore

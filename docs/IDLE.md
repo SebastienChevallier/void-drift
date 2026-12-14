@@ -20,7 +20,7 @@ Ce document confronte le jeu aux principes du genre idle (incremental), dit ce q
 | 1. Progression sans le joueur | ✗ | Choix explicite : « une partie laissée seule ne progresse ni de secteur ni de vaisseau ». Les sauts sont uniquement manuels. |
 | 2. Ordres de grandeur | ✗ | Valeurs de l'ordre de la centaine ou du millier ; aucun affichage abrégé. |
 | 3. Pas de plafond | ✗ | Recherche limitée au niveau 5, salles au niveau 3, cinq formes de vaisseau. |
-| 4. Mur et prestige | ✗ | Aucune boucle de réinitialisation. Le mur existe (la difficulté des secteurs dépasse le vaisseau), mais rien ne permet de le casser. |
+| 4. Mur et prestige | ✗ → ✓ | Aucune boucle de réinitialisation. Le mur existe (la difficulté des secteurs dépasse le vaisseau), mais rien ne permet de le casser. |
 | 5. Automatisation | ~ | Postes vacants pourvus automatiquement, fouille des épaves par les mineurs. Pas de saut automatique. |
 | 6. Objectifs | ~ | Contrats (minutes), refontes (heures). Rien au-delà du Long-courrier. |
 | 7. Retours | ✗ | Pas de taux de production. Rapport d'absence réduit à une ligne de journal. |
@@ -37,21 +37,41 @@ Ce document confronte le jeu aux principes du genre idle (incremental), dit ce q
 
 Mesures (6 h simulées) : sans joueur, 1 coque détruite puis attente au mur du secteur 2 ; avec une décision toutes les 10 min, secteur 7 au mieux, plafond entre 4 et 6. Le mur est là, il manque le prestige.
 
-## Phase 2 : prestige (proposée)
+## Phase 2 : prestige (faite)
 
-**« Dériver dans le Vide »** : à partir du secteur 8, le joueur peut abandonner son vaisseau et repartir d'un Moucheron neuf, contre des **éclats du Vide ◆**.
+**« Dériver dans le Vide »** (onglet OBJ, section « Le Vide ») : à partir du secteur 6, le joueur abandonne son vaisseau et repart d'un Moucheron neuf, contre des **éclats du Vide ◆**. Confirmation en deux clics (5 s).
 
-- **Gain :** ◆ = ⌊(secteur max ÷ 4)²⌋ − ◆ déjà gagnés à partir de ce secteur. Un secteur plus profond rapporte nettement plus, ce qui pousse à aller loin avant de réinitialiser.
-- **Effet passif :** chaque ◆ détenu donne +10 % de production et de dégâts (multiplicatif sur tout).
-- **Ce qui est remis à zéro :** secteur, vaisseau, salles, ressources, niveaux d'amélioration et de recherche, contrats.
-- **Ce qui est conservé :** ◆, améliorations achetées avec des ◆, réglages, statistiques. Option à trancher : garder un ou deux membres d'équipage (leurs compétences) comme « vétérans ».
-- **Boutique du Vide** (◆ dépensés, effet permanent) :
-  - absence prise en compte plus longtemps (8 h → 12 h → 24 h) et à meilleur rendement ;
-  - encaissement automatique des contrats ;
-  - achat automatique des améliorations (laser, canons, blindage) ;
-  - ressources de départ, recrue de départ supplémentaire ;
-  - refonte moins chère.
-- **Fin de partie :** au-delà du Long-courrier, des niveaux de salle et de vaisseau sans fin (« Long-courrier +1, +2… ») pour que l'écart entre deux prestiges se compte en heures, pas en minutes.
+- **Gain :** ◆ = ⌊(secteur record de la partie ÷ 4)²⌋ : 2 au secteur 6, 4 au 8, 9 au 12, 16 au 16, 25 au 20. Aller plus loin rapporte nettement plus.
+- **Bonus permanent :** +25 % de production et de dégâts par ◆ gagné, au total ; la coque encaisse ÷√bonus. Dépenser des ◆ ne réduit pas le bonus.
+  - Production concernée : minage, rations, raffinerie, atelier, fonderie, butin des pirates et des épaves, production hors ligne.
+- **Remis à zéro :** secteur, vaisseau, salles, ressources, améliorations, recherche, contrats.
+- **Conservé :** ◆, boutique, réglages, pilote automatique, journal, statistiques (nombre de prestiges, meilleur secteur).
+- **Boutique du Vide** :
+
+| Achat | Niveaux | Coût | Effet |
+|---|---|---|---|
+| Mémoire du Vide | 4 | 2, 4, 8, 16◆ | absence prise en compte +4 h par niveau (jusqu'à 24 h) |
+| Courtier | 1 | 3◆ | contrats remplis encaissés automatiquement |
+| Intendant | 1 | 5◆ | achète seul laser, canons et blindage, le moins cher d'abord, en gardant 25 % de réserve |
+| Cale pleine | 10 | 1, 2, 3…◆ | ressources de départ : +200⛏ +60⚙ +4▲ +3⚒ par niveau |
+| Vétérans | 2 | 4, 10◆ | les membres les plus expérimentés gardent nom, trait et compétences |
+| Chantier du Vide | 3 | 2, 4, 6◆ | refontes −15 % par niveau (multiplicatif) |
+
+**Mesures** (simulation accélérée, une décision toutes les 10 min, prestige quand le record ne bouge plus depuis 1 h, achats en boutique dès que possible) :
+
+| Partie | Durée | Record | Secteur 6 atteint en | ◆ gagnés | Bonus au départ |
+|---|---|---|---|---|---|
+| 1 | 2,3 h | 6 | 1,3 h | 2 | ×1 |
+| 2 | 2,7 h | 7 | 0,8 h | 3 | ×1,5 |
+| 3 | 2,5 h | 9 | 0,5 h | 5 | ×2,3 |
+| 4 | 1,8 h | 11 | 0,3 h | 7 | ×3,5 |
+| 5 | 2,5 h | 14 | 0,2 h | 12 | ×5,3 |
+
+Chaque partie va plus loin et plus vite que la précédente. Le premier prestige arrive en 2 à 4 h selon le hasard des secteurs.
+
+Réglages dans `BAL` : `voidMin`, `voidDiv`, `voidBonus` ; boutique dans `VSHOP`.
+
+Reste à faire : au-delà du Long-courrier, des formes de vaisseau sans fin, pour que les parties longues gardent un objectif de refonte.
 
 ## Phase 3 : finitions (proposée)
 
