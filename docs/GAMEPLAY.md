@@ -79,6 +79,13 @@ Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence : un quart de 
   - **Intercepteur** (à partir du secteur 6) : fragile, zigzague vite, tire souvent et **esquive un tir sur trois**.
   - **Porte-drones** (à partir du secteur 9) : ne tire pas, mais lâche un **drone** toutes les 6 s (3 au plus en même temps). Butin ×3.
   - **Croiseur blindé** (à partir du secteur 12) : tirs lourds, **ne subit que la moitié des dégâts**. Butin ×4.
+  - Chasseur, canonnière et abordeur partagent la même coque rouge, teintée. Les quatre derniers ont **leur propre modèle** :
+    - l'intercepteur est une fléchette bleue aux ailes en flèche ;
+    - le porte-drones est une coque jaune, large et plate, avec une baie de lancement éclairée ;
+    - le drone est une petite sphère à quatre bras, avec un œil rouge ;
+    - le croiseur est long et gris, avec un éperon, des plaques de blindage, deux tourelles et deux gros réacteurs.
+
+    Leur zone de tir et de clic suit leur taille : le drone est petit, le porte-drones et le croiseur sont grands.
 - **Un tir qui touche** consomme d'abord une charge de bouclier, sinon peut être esquivé par le pilote. Sinon il abîme la coque **et une salle précise** : risque d'**incendie**, de **brèche** et de blessés.
 - **Incendie :** il grandit, abîme la salle, la coque et les occupants, et peut se propager à la salle voisine. Il s'éteint seul quand la salle est détruite (plus rien à brûler).
 - **Brèche :** elle vide l'oxygène et blesse les occupants, mais le vide éteint le feu. Elle se colmate seule en 2 minutes environ ; l'équipage va beaucoup plus vite.

@@ -869,6 +869,37 @@ const M = {};
   for (const z of [-6, 0, 6]) box(g, 22.6, 0, z, 1.2, 3, 3.6, hex('#ff5030'), 1);
   for (const z of [-17, 17]) { box(g, 4, 4, z, 6, 2, 3, METAL); cylX(g, -10, 4, 5, z, 0.9, 0.9, hex('#c8cedc'), 0, 8); }
   M.boss = mesh(g);
+  // intercepteur : fléchette fine, ailes en flèche inversée, verrière et deux réacteurs bleus
+  g = Geo(); extrude(g, [[-15, 0], [-3, -2.6], [8, -3.2], [10.5, 0], [8, 3.2], [-3, 2.6]], -1.1, 1.1, hex('#3c6f8a'), 0, 0.8, 0.8);
+  for (const sz of [1, -1]) {
+    extrude(g, [[-4, 2 * sz], [3, 2 * sz], [-3, 13 * sz], [-7, 13 * sz]], -0.4, 0.4, hex('#5d8fae'), 0, 0.95, 1);
+    box(g, -5, 0, 12.6 * sz, 3, 0.8, 0.8, hex('#9ff'), 1);                  // feux de bout d'aile
+    cylX(g, 7, 11.2, 0, 2.2 * sz, 1, 0.8, hex('#2a3440'), 0, 8); box(g, 11.4, 0, 2.2 * sz, 0.6, 1.4, 1.4, hex('#7df'), 1);
+  }
+  ell(g, -5, 1.1, 0, 3.2, 1, 1.3, hex('#bff'), 0.6, 10, 5);
+  M.intercepteur = mesh(g);
+  // porte-drones : coque large et plate, baie de lancement éclairée à l'avant, passerelle et trois tuyères
+  g = Geo(); extrude(g, [[-16, 0], [-11, -10], [12, -10], [17, -6], [17, 6], [12, 10], [-11, 10]], -2.6, 2.6, hex('#8c7c4a'), 0, 0.92, 0.9);
+  box(g, -13.5, 0, 0, 5, 2.8, 11, hex('#15161c'));                                 // baie
+  for (const z of [-5, 0, 5]) box(g, -16.2, 1.6, z, 0.6, 0.5, 2.6, hex('#ffd34a'), 1);   // feux de la baie
+  for (const sz of [1, -1]) { box(g, 2, 0, 11.5 * sz, 18, 3.4, 3, hex('#6a5d38')); for (let x = -5; x <= 9; x += 7) box(g, x, 1.9, 11.5 * sz, 3, 0.5, 2, hex('#ffb83a'), 1); }
+  box(g, 9, 4.8, 0, 6, 4.4, 5, hex('#5a5f6c')); box(g, 8, 7.4, 0, 3, 1, 4, hex('#ffe08a'), 0.8);
+  beam(g, [11, 7, 0], [13, 13, 0], 0.4, METAL);
+  for (const z of [-5, 0, 5]) box(g, 17.6, 0, z, 1, 2.8, 3, hex('#ff9a40'), 1);
+  M.porte = mesh(g);
+  // drone : petite sphère à quatre bras, œil rouge
+  g = Geo(); ell(g, 0, 0, 0, 2.6, 2.2, 2.6, hex('#b8bcc6'), 0, 10, 6);
+  for (const [x, z] of [[2.6, 2.6], [2.6, -2.6], [-2.6, 2.6], [-2.6, -2.6]]) { beam(g, [0, 0, 0], [x * 1.3, 0.4, z * 1.3], 0.5, METAL); box(g, x * 1.4, 0.6, z * 1.4, 1.4, 0.4, 1.4, hex('#ffe9a0'), 0.9); }
+  ell(g, -2.2, 0.4, 0, 0.8, 0.8, 0.8, hex('#ff3030'), 1, 8, 4);
+  M.drone = mesh(g);
+  // croiseur blindé : long, plaques de blindage sur les flancs, éperon, deux tourelles et deux gros réacteurs
+  g = Geo(); extrude(g, [[-22, 0], [-15, -6.5], [14, -7.5], [19, -4.5], [19, 4.5], [14, 7.5], [-15, 6.5]], -3.2, 3.2, hex('#646a78'), 0, 0.88, 0.88);
+  extrude(g, [[-27, 0], [-20, -2.5], [-20, 2.5]], -1.2, 1.2, hex('#9aa0ae'));       // éperon
+  for (const sz of [1, -1]) for (let x = -12; x <= 10; x += 7.5) box(g, x, 0, 7.6 * sz, 6.6, 5, 1.2, hex('#4a4f5c'));
+  for (const x of [-8, 4]) { cylY(g, x, 0, 3.2, 5, 2.6, 2.6, hex('#3a3f4c'), 0, 10); cylX(g, x - 7, x, 4.3, 0, 0.6, 0.6, hex('#c8cedc'), 0, 8); }
+  box(g, 12, 5, 0, 5, 3.6, 6, hex('#4a4f5c')); box(g, 10.2, 5.8, 0, 1, 1, 4.6, hex('#bcd2ff'), 0.9);
+  for (const z of [-3.6, 3.6]) { cylX(g, 18, 22, 0, z, 2.6, 2.2, hex('#2a2e38'), 0, 12); cylX(g, 22, 22.6, 0, z, 2, 2, hex('#cde0ff'), 1, 12); }
+  M.croiseur = mesh(g);
   g = Geo(); seed = 7;
   for (let k = 0; k < 6; k++) box(g, (rnd() - 0.5) * 22, (rnd() - 0.5) * 6, (rnd() - 0.5) * 14, 4 + rnd() * 10, 2 + rnd() * 3, 3 + rnd() * 8, hex('#6a6f7a'), 0, rnd() * 3);
   box(g, -4, 4, 0, 2, 2, 2, hex('#5f8'), 1); M.wreck = mesh(g);
@@ -1539,7 +1570,7 @@ function drawShipFx() {
     f2.strokeStyle = '#fff2b0'; f2.lineWidth = 1.4; f2.stroke(); glowAt(b[0], b[1], 8, '255,200,90', 0.8);
   }
   // repères au bord de la vue : ce qui approche hors champ
-  for (const e of enemies) edgeMark([e.x, e.y, e.z], ETYPE[e.type || 'chasseur'].glow, e.type === 'amiral' ? 9 : 6);
+  for (const e of enemies) edgeMark([e.x, e.y, e.z], ETYPE[e.type || 'chasseur'].glow, e.type === 'amiral' ? 9 : e.type === 'drone' ? 4 : ETYPE[e.type].heavy || e.type === 'porte' ? 8 : 6);
   if (wreck) edgeMark([wreck.x, wreck.y, wreck.z], '80,255,120', 5);
   if (Math.sin(t * 2.5) > 0.5) { const a = project(sw([T().len / 2 - 10, 0, 0])); glowAt(a[0], a[1], 4, '80,255,120', 1); }
 }
@@ -1550,7 +1581,7 @@ function drawFreeFx() {
     f2.strokeStyle = b.f ? '#7ef' : b.heavy ? '#f4c' : '#f65'; f2.lineWidth = b.heavy ? 3.5 : 2; f2.beginPath(); f2.moveTo(a[0], a[1]); f2.lineTo(c[0], c[1]); f2.stroke();
   }
   for (const e of enemies) {
-    const big = e.type === 'amiral', r = big ? 23 : 11, a = project(add([e.x, e.y, e.z], [r * Math.cos(e.ry), 0, -r * Math.sin(e.ry)]));
+    const big = e.type === 'amiral', r = big ? 23 : ETYPE[e.type].eng ?? 11, a = project(add([e.x, e.y, e.z], [r * Math.cos(e.ry), 0, -r * Math.sin(e.ry)]));
     glowAt(a[0], a[1], big ? 14 : 7, ETYPE[e.type || 'chasseur'].glow, 0.7);
     if (big && e.max) {   // jauge de vie de l'amiral
       const c = project([e.x, e.y + 14, e.z]), w = 46, k = Math.max(0, e.hp / e.max);
@@ -1572,7 +1603,7 @@ function draw3D() {
   if (!BGLAYER) for (const a of asteroids) draw(a.mesh, a.x, a.y, a.z, a.rot, a.flash > 0 ? [3, 3, 3] : [1, 1, 1]);
   if (wreck && !BGLAYER) draw(M.wreck, wreck.x, wreck.y, wreck.z, t * 0.2);
   if (OVERLAY) {   // le calque ne montre pas le vaisseau : seulement ce qui se déplace sur le bureau (et le fond, rien)
-    if (!BGLAYER) for (const e of enemies) draw(e.type === 'amiral' ? M.boss : M.enemy, e.x, e.y, e.z, e.ry, e.flash > 0 ? [3, 3, 3] : ETYPE[e.type || 'chasseur'].tint);
+    if (!BGLAYER) for (const e of enemies) draw(eMesh(e), e.x, e.y, e.z, e.ry, e.flash > 0 ? [3, 3, 3] : ETYPE[e.type || 'chasseur'].tint);
     gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return;
   }
   const tr = T(), R = tr.room, alarm = enemies.length || boarders.length ? 0.5 + 0.5 * Math.sin(t * 6) : 0;
@@ -1620,7 +1651,7 @@ function draw3D() {
   // 3) liserés autour des ouvertures, tourelle, ennemis
   tr.slots.forEach((s, i) => { const p = slotW(i); draw(rimMesh(R), p[0], p[1], p[2], shipYaw, S.fire[i] > 0 ? [1.6, 0.6, 0.3] : [1, 1, 1], 0.6); });
   const tp = turretW(); draw(M.turret, tp[0], tp[1], tp[2], turretAng);
-  for (const e of enemies) draw(e.type === 'amiral' ? M.boss : M.enemy, e.x, e.y, e.z, e.ry, e.flash > 0 ? [3, 3, 3] : ETYPE[e.type || 'chasseur'].tint);
+  for (const e of enemies) draw(eMesh(e), e.x, e.y, e.z, e.ry, e.flash > 0 ? [3, 3, 3] : ETYPE[e.type || 'chasseur'].tint);
   gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
@@ -1696,11 +1727,14 @@ const ETYPE = {
   abordeur:   { n: 'Abordeur',   hp: 5, cool: [99, 99], tint: [0.5, 1.3, 0.55],  glow: '120,255,90' },
   amiral:     { n: 'Vaisseau amiral', hp: BAL.bossHp, cool: [4, 5.5], tint: [1.5, 0.4, 0.35], glow: '255,40,40' },
   // secteurs profonds
-  intercepteur: { n: 'Intercepteur',   hp: 2,  cool: [1.2, 2.4], tint: [0.4, 1.4, 1.7],  glow: '80,220,255', dodge: 0.35, loot: 1 },     // S6+ : esquive un tir sur trois
-  porte:        { n: 'Porte-drones',   hp: 14, cool: [99, 99],   tint: [1.4, 1.15, 0.35], glow: '255,210,60', loot: 3 },                 // S9+ : lâche des drones
-  drone:        { n: 'Drone',          hp: 0.8, cool: [1.5, 3],  tint: [1.6, 1.6, 1.3],  glow: '255,255,170', loot: 0.3 },
-  croiseur:     { n: 'Croiseur blindé', hp: 18, cool: [6, 8],    tint: [0.75, 0.75, 0.9], glow: '190,200,255', armor: 0.5, heavy: true, loot: 4 },   // S12+ : blindé
+  // modèles propres (mesh) : couleurs dans le maillage ; eng = distance des réacteurs (lueur), hit = rayon d'impact
+  intercepteur: { n: 'Intercepteur',   hp: 2,  cool: [1.2, 2.4], tint: [1, 1, 1], glow: '80,220,255', dodge: 0.35, loot: 1, mesh: 'intercepteur', eng: 11, hit: 9 },   // S6+ : esquive un tir sur trois
+  porte:        { n: 'Porte-drones',   hp: 14, cool: [99, 99],   tint: [1, 1, 1], glow: '255,210,60', loot: 3, mesh: 'porte', eng: 18, hit: 16 },                   // S9+ : lâche des drones
+  drone:        { n: 'Drone',          hp: 0.8, cool: [1.5, 3],  tint: [1, 1, 1], glow: '255,90,70', loot: 0.3, mesh: 'drone', eng: 0, hit: 6 },
+  croiseur:     { n: 'Croiseur blindé', hp: 18, cool: [6, 8],    tint: [1, 1, 1], glow: '190,210,255', armor: 0.5, heavy: true, loot: 4, mesh: 'croiseur', eng: 22, hit: 17 },   // S12+ : blindé
 };
+const eMesh = e => M[(ETYPE[e.type] || {}).mesh] || (e.type === 'amiral' ? M.boss : M.enemy);
+const eHit = e => e.type === 'amiral' ? 22 : (ETYPE[e.type] || {}).hit || 10;
 // tirage du type d'un pirate selon la profondeur
 function pickEnemy() {
   const r = Math.random(), s = S.sector;
@@ -2208,7 +2242,7 @@ function update(dt) {
   for (const b of bullets) {
     b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.life -= dt;
     if (b.f) {
-      for (const e of enemies) if (Math.hypot(e.x - b.x, e.y - b.y, e.z - b.z) < (e.type === 'amiral' ? 22 : 10)) {
+      for (const e of enemies) if (Math.hypot(e.x - b.x, e.y - b.y, e.z - b.z) < eHit(e)) {
         const E = ETYPE[e.type]; b.dead = true;
         if (E.dodge && Math.random() < E.dodge) { burst([b.x, b.y, b.z], '160,170,190', 3); break; }   // esquive
         e.hp -= b.dmg * vMul() * RV('canon', 1.2) * (E.armor || 1); e.flash = 0.1; burst([b.x, b.y, b.z], E.armor ? '200,200,255' : '90,230,255', 6); break;
@@ -2286,7 +2320,7 @@ function slotAt(mx, my) {
 }
 function pick(mx, my) {
   const near = (p, r) => { const a = project(p); return Math.hypot(a[0] - mx, a[1] - my) < r; };
-  for (const e of enemies) if (near([e.x, e.y, e.z], e.type === 'amiral' ? 30 : 18)) return ['enemy', e];   // cibles mobiles : zone généreuse
+  for (const e of enemies) if (near([e.x, e.y, e.z], eHit(e) + 8)) return ['enemy', e];   // cibles mobiles : zone généreuse
   if (wreck && near([wreck.x, wreck.y, wreck.z], 18)) return ['wreck', wreck];
   for (const a of asteroids) if (near([a.x, a.y, a.z], a.r * zoom + 6)) return ['ast', a];
   for (const b of boarders) if (near(sw([b.x, b.y + 4, b.z]), 6)) return ['boarder', b];
@@ -2909,7 +2943,7 @@ const inMask = (x, y, m = 0) => masks.some(r => x > r.x - m && x < r.x + r.width
 function overlayItems() {
   const out = [];
   const chk = (p, r, o) => { const q = project(p); if (q[0] > -r && q[0] < VW + r && q[1] > -r && q[1] < VH + r && !inMask(camX + q[0], camY + q[1], -r)) out.push({ q, o }); };
-  for (const e of enemies) chk([e.x, e.y, e.z], e.type === 'amiral' ? 40 : 16, e);
+  for (const e of enemies) chk([e.x, e.y, e.z], eHit(e) * 1.6 + 2, e);
   if (wreck) chk([wreck.x, wreck.y, wreck.z], 20, wreck);
   for (const a of asteroids) chk([a.x, a.y, a.z], a.r * zoom, a);
   for (const b of bullets) chk([b.x, b.y, b.z], 4, b);
