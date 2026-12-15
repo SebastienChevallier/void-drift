@@ -1128,6 +1128,95 @@ const hullMesh = i => cached('hull' + i, () => { const g = Geo(); TIERS[i].build
 
 // maillages partagés
 const M = {};
+// visiteurs des rencontres : chaque événement concerné a son modèle, qui vient se placer près du vaisseau
+// tant qu'on n'a pas répondu. r = rayon de clic.
+const VMOD = {};
+// les visiteurs sont dessinés 1,7× plus grands que leur plan, pour se remarquer
+const vsc = g => { for (let i = 0; i < g.d.length; i += 10) { g.d[i] *= 1.7; g.d[i + 1] *= 1.7; g.d[i + 2] *= 1.7; } return g; };
+{ let g;
+  // baleine du vide : corps fuselé, nageoires, queue, taches luminescentes
+  g = Geo(); ell(g, 0, 0, 0, 20, 6.5, 8, hex('#35557e'), 0, 16, 9); ell(g, -1, -3, 0, 17, 3.6, 6.4, hex('#a9bccf'), 0, 14, 6);
+  extrude(g, [[18, 0], [27, -9], [24, 0], [27, 9]], -0.6, 0.6, hex('#2f4a70'));
+  for (const sz of [1, -1]) extrude(g, [[-6, 6 * sz], [0, 7 * sz], [4, 15 * sz]], -2.4, -1.6, hex('#2f4a70'));
+  for (let x = -12; x <= 12; x += 4) box(g, x, 5.6, 0, 1.2, 0.6, 1.2, hex('#7ff8ff'), 1);
+  ell(g, -16, 1.5, 3.8, 0.9, 0.9, 0.9, hex('#e8f8ff'), 1, 6, 4); ell(g, -16, 1.5, -3.8, 0.9, 0.9, 0.9, hex('#e8f8ff'), 1, 6, 4);
+  VMOD.baleine = { m: mesh(vsc(g)), r: 41, spin: 0 };
+  // cabine bleue : boîte, toit, lanterne, fenêtres et panneau
+  g = Geo(); box(g, 0, 0, 0, 6, 11, 6, hex('#1d3a8f')); box(g, 0, 6, 0, 6.8, 1, 6.8, hex('#17306f')); box(g, 0, 7.2, 0, 1.2, 1.4, 1.2, hex('#e8f4ff'), 1);
+  for (const sz of [1, -1]) { box(g, 3.1 * sz, 3, 0, 0.2, 2, 3.6, hex('#d8e8ff'), 0.7); box(g, 0, 3, 3.1 * sz, 3.6, 2, 0.2, hex('#d8e8ff'), 0.7); box(g, 3.1 * sz, 5, 0, 0.2, 0.8, 5, hex('#101018')); }
+  VMOD.cabine = { m: mesh(vsc(g)), r: 17, spin: 0.9 };
+  // monolithe : dalle noire 1:4:9
+  g = Geo(); box(g, 0, 0, 0, 1.4, 12.6, 5.6, hex('#14141c')); for (const sz of [1, -1]) { box(g, 0, 6.3 * sz, 0, 1.5, 0.15, 5.7, hex('#8890c0'), 0.5); box(g, 0, 0, 2.8 * sz, 1.5, 12.7, 0.15, hex('#8890c0'), 0.5); } VMOD.monolithe = { m: mesh(vsc(g)), r: 17, spin: 0.15 };
+  // cube géant : grille de feux verts, tuyaux
+  g = Geo(); box(g, 0, 0, 0, 22, 22, 22, hex('#43484f'));
+  for (let a = -8; a <= 8; a += 4) for (let b = -8; b <= 8; b += 4) { if ((a * 7 + b * 3) % 3 === 0) box(g, a, b, 11.1, 2, 0.6, 0.3, hex('#5f6'), 1); if ((a + b * 5) % 3 === 0) box(g, 11.1, a, b, 0.3, 0.6, 2, hex('#5f6'), 1); box(g, a, 11.1, b, 1.4, 0.3, 1.4, hex('#2a2e34')); }
+  for (const z of [-6, 2, 8]) beam(g, [-11.2, -9, z], [-11.2, 9, z * 0.5], 0.6, METAL);
+  VMOD.cubeg = { m: mesh(vsc(g)), r: 34, spin: 0.08 };
+  // sonde antique : corps, grande antenne parabolique, perches, disque doré
+  g = Geo(); cylY(g, 0, 0, -2, 2, 3, 3, hex('#b8bcc6'), 0, 10); ell(g, 0, 4.6, 0, 7, 1.2, 7, hex('#eef0f4'), 0, 16, 5);
+  beam(g, [0, 4, 0], [0, 7.4, 0], 0.25, METAL); beam(g, [2, 0, 0], [16, -1, 0], 0.3, METAL); box(g, 16, -1, 0, 2.4, 2.4, 2.4, hex('#7a6a50'));
+  beam(g, [-2, 0, 0], [-10, 0, 4], 0.25, METAL); cylX(g, -0.2, 0.2, 0, -3.4, 1.8, 1.8, hex('#f2c240'), 0.6, 14);
+  VMOD.sonde = { m: mesh(vsc(g)), r: 24, spin: 0.25 };
+  // cargo marchand : cabine, conteneurs colorés, réacteurs
+  g = Geo(); box(g, 0, 0, 0, 26, 2, 7, hex('#6a6f7a')); box(g, -14, 2, 0, 6, 5, 6, hex('#8a92a4')); box(g, -16.6, 3, 0, 1, 2, 4.4, hex('#9ef'), 0.6);
+  [['#c8582a', -6], ['#3a7ac8', 0], ['#d8b030', 6]].forEach(([c, x]) => { box(g, x, 2.6, -1.7, 5.4, 3.2, 3.2, hex(c)); box(g, x, 2.6, 1.7, 5.4, 3.2, 3.2, hex(c), 0, 0); });
+  for (const z of [-2.4, 2.4]) { cylX(g, 13, 16, 0.5, z, 1.4, 1.2, hex('#3a3f4c'), 0, 8); box(g, 16.3, 0.5, z, 0.5, 2, 2, hex('#ffb060'), 1); }
+  VMOD.cargo = { m: mesh(vsc(g)), r: 27, spin: 0 };
+  // vaisseau fantôme : coque intacte, pâle, hublots vert spectral
+  g = Geo(); extrude(g, [[-18, 0], [-8, -5], [14, -6], [18, 0], [14, 6], [-8, 5]], -3, 3, hex('#8a9aa0'), 0, 0.85, 0.85);
+  box(g, 6, 4, 0, 8, 3, 5, hex('#7a8a90')); for (let x = -10; x <= 10; x += 4) for (const sz of [1, -1]) box(g, x, 0.6, 5.4 * sz, 1.2, 1, 0.3, hex('#8fffc0'), 0.7);
+  VMOD.fantome = { m: mesh(vsc(g)), r: 27, spin: 0.05 };
+  // servo-crâne : crâne, orbites rouges, antennes, petite lampe
+  g = Geo(); ell(g, 0, 0, 0, 3.4, 3, 2.8, hex('#e8dcc0'), 0, 12, 7); box(g, -2.6, -2.2, 0, 2, 1.4, 3.4, hex('#d8ccb0'));
+  for (const z of [-1.2, 1.2]) box(g, -3.2, 0.4, z, 0.4, 1, 1, hex('#ff2a2a'), 1);
+  beam(g, [1, 2.4, 0], [4, 6, 1], 0.15, METAL); beam(g, [1, 2.4, 0], [3, 6.5, -1.5], 0.15, METAL); box(g, 0, -3.4, 0, 0.8, 0.8, 0.8, hex('#fff2a0'), 1);
+  VMOD.servocrane = { m: mesh(vsc(g)), r: 12, spin: 0.6 };
+  // astéroïde vivant : masse violette bosselée, pustules lumineuses
+  g = Geo(); ell(g, 0, 0, 0, 12, 9, 10, hex('#5a3a5e'), 0, 14, 9, 0.25);
+  for (const [x, y, z] of [[6, 5, 4], [-5, 6, -3], [2, -4, 8], [-8, -2, 5], [9, -3, -5]]) ell(g, x, y, z, 1.6, 1.6, 1.6, hex('#b0ff60'), 1, 8, 5);
+  VMOD.ruche = { m: mesh(vsc(g)), r: 24, spin: 0.2 };
+  // capsule de survie : œuf métallique, hublot, balise
+  g = Geo(); ell(g, 0, 0, 0, 4, 3, 3, hex('#c8ccd4'), 0, 12, 7); ell(g, -3, 0.6, 0, 1.4, 1.4, 1.4, hex('#9ef'), 0.6, 8, 5); box(g, 0, 3.2, 0, 0.6, 0.8, 0.6, hex('#ff3030'), 1);
+  VMOD.capsule = { m: mesh(vsc(g)), r: 12, spin: 0.7 };
+  // conteneur dérivant : boîte rayée
+  g = Geo(); box(g, 0, 0, 0, 12, 5, 5, hex('#b85a2a')); for (let x = -5; x <= 5; x += 2) box(g, x, 0, 2.6, 0.5, 4.4, 0.2, hex('#8a3a1a')); box(g, -6.1, 0, 0, 0.2, 4, 4, hex('#3a3f4c'));
+  VMOD.conteneur = { m: mesh(vsc(g)), r: 15, spin: 0.3 };
+  // vaisseau inquisitorial : long fuseau noir, flèche gothique, crânes, vitraux rouges
+  g = Geo(); extrude(g, [[-24, 0], [-12, -5], [16, -6], [20, 0], [16, 6], [-12, 5]], -3, 3, hex('#1a1a22'), 0, 0.85, 0.85);
+  cylY(g, 6, 0, 3, 14, 3, 0.2, hex('#24242e'), 0, 8); for (let x = -12; x <= 12; x += 6) for (const sz of [1, -1]) box(g, x, 1, 5.6 * sz, 2, 2, 0.3, hex('#ff3030'), 0.8);
+  ell(g, -24, 0, 0, 2.2, 2.4, 2, hex('#e8dcc0'), 0, 10, 6); for (const z of [-3, 3]) box(g, 20.4, 0, z, 0.6, 2.2, 2.2, hex('#ff6040'), 1);
+  VMOD.inquisiteur = { m: mesh(vsc(g)), r: 31, spin: 0 };
+}
+// événement → modèle du visiteur
+const VISIT = { baleine: 'baleine', cabine: 'cabine', echarpe: 'cabine', monolithe: 'monolithe', cube: 'cubeg', sonde: 'sonde', colporteur: 'cargo', antiquaire: 'cargo',
+  ronrons: 'cargo', taverne: 'cargo', fantome: 'fantome', servocrane: 'servocrane', ruche: 'ruche', capsule: 'capsule', conteneur: 'conteneur', inquisiteur: 'inquisiteur', peinture: 'ork', autostop: 'capsule' };
+const vMesh = v => (VMOD[v.k] || {}).m || M[v.k];
+const vR = v => (VMOD[v.k] || {}).r || 14;
+let visitor = null;
+// le visiteur entre par l'amont, se place en bas à gauche du vaisseau, puis repart une fois l'événement réglé
+function updateVisitor(dt) {
+  const k = S.event && VISIT[S.event];
+  if (k && (!visitor || visitor.ev !== S.event)) {
+    const sp = upstream(40, VW * 0.4), p = unproject(sp[0], sp[1], 0);
+    visitor = { ev: S.event, k, x: p[0], y: p[1], z: p[2], ry: Math.atan2(leftDir[2], -leftDir[0]), ph: 0, leave: 0 };
+  }
+  if (!visitor) return;
+  visitor.ph += dt;
+  if (!k || visitor.ev !== S.event) visitor.leave += dt;
+  if (visitor.leave > 0) {
+    const sp = 60 / zoom * Math.min(1, visitor.leave);
+    visitor.x += leftDir[0] * sp * dt; visitor.z += leftDir[2] * sp * dt;
+    if (visitor.leave > 12 || (visitor.leave > 2 && !inView([visitor.x, visitor.y, visitor.z], 80))) visitor = null;
+  } else {
+    const h = unproject(VW * 0.17, VH * 0.6, 0);
+    visitor.x += (h[0] - visitor.x) * Math.min(1, dt * 0.4); visitor.z += (h[2] - visitor.z) * Math.min(1, dt * 0.4);
+  }
+}
+function drawVisitor() {
+  if (!visitor) return;
+  const v = visitor, sp = (VMOD[v.k] || {}).spin ?? 0.2;
+  draw(vMesh(v), v.x, v.y + Math.sin(v.ph * 0.9) * 2, v.z, v.ry + (sp ? v.ph * sp : Math.sin(v.ph * 0.5) * 0.15), v.k === 'ork' ? [0.7, 0.7, 0.7] : [1, 1, 1]);
+}
 { let g = Geo(); box(g, 0, 3.4, 0, 3, 4, 2.4, [1, 1, 1]); box(g, 0, 0.8, 0, 2.4, 1.6, 2, hex('#4a4a5a')); M.body = mesh(g); M.body.mat = MAT.body;
   g = Geo(); ell(g, 0, 6.6, 0, 1.6, 1.7, 1.6, hex('#ffd8b0'), 0, 8, 5); M.head = mesh(g); M.head.mat = MAT.body;
   g = Geo(); extrude(g, [[-12, 0], [2, -5], [7, -12], [11, -12], [9, -4], [11, 0], [9, 4], [11, 12], [7, 12], [2, 5]], -1.6, 1.6, hex('#c83a3a'), 0, 0.85, 0.85);
@@ -1169,6 +1258,29 @@ const M = {};
   box(g, 12, 5, 0, 5, 3.6, 6, hex('#4a4f5c')); box(g, 10.2, 5.8, 0, 1, 1, 4.6, hex('#bcd2ff'), 0.9);
   for (const z of [-3.6, 3.6]) { cylX(g, 18, 22, 0, z, 2.6, 2.2, hex('#2a2e38'), 0, 12); cylX(g, 22, 22.6, 0, z, 2, 2, hex('#cde0ff'), 1, 12); }
   M.croiseur = mesh(g);
+  // brûlot : torpille habitée, pointes à l'avant, feux d'alerte rouges
+  g = Geo(); cylX(g, -6, 6, 0, 0, 2.4, 2.8, hex('#7a2a24'), 0, 10); ell(g, -6, 0, 0, 4, 2.4, 2.4, hex('#a8402e'), 0, 10, 6);
+  for (const [y, z] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) beam(g, [-7, y, z], [-12, y * 1.6, z * 1.6], 0.35, METAL);
+  for (const z of [-2.9, 2.9]) box(g, -1, 0, z, 6, 0.8, 0.4, hex('#ff2a1a'), 1);
+  box(g, 6.6, 0, 0, 0.8, 3.4, 3.4, hex('#ffb040'), 1); M.brulot = mesh(g);
+  // ferrailleur peau-verte : tas de plaques rouges boulonnées, gros canon, mâchoire de dents, pots d'échappement
+  g = Geo(); box(g, 0, 0, 0, 18, 5, 10, hex('#a8332a')); box(g, 3, 3.6, -1, 9, 3, 6, hex('#6f6a5a')); box(g, -3, -1, 6, 8, 3, 3, hex('#8a2a22'));
+  box(g, 5, 1, -6, 6, 3, 3, hex('#5a5f54')); box(g, -2, 2.8, 2.5, 3, 1, 3, hex('#c8b040'));
+  cylX(g, -19, -8, 1.2, 0, 1.7, 1.9, hex('#4a4a44'), 0, 8); cylX(g, -20, -19, 1.2, 0, 2.2, 2.2, hex('#2a2a28'), 0, 8);
+  for (let z = -4; z <= 4; z += 2) extrude(g, [[-9, z - 0.8], [-11, z], [-9, z + 0.8]], -2.6, -1.2, hex('#e8e0c0'));
+  for (const z of [-3, 0, 3]) { cylX(g, 9, 13, 2.5, z, 0.8, 0.9, hex('#3a3a36'), 0, 6); box(g, 13.4, 2.5, z, 0.6, 1.4, 1.4, hex('#ff8030'), 1); }
+  box(g, 1, 5.6, -1, 1.2, 2, 1.2, hex('#ffcf3a'), 0.6); M.ork = mesh(g);
+  // corsaire furtif : losange plat à facettes, liserés violets
+  g = Geo(); extrude(g, [[-14, 0], [0, -9], [12, -5], [9, 0], [12, 5], [0, 9]], -1.2, 1.2, hex('#4a4272'), 0, 0.5, 0.9);
+  extrude(g, [[-6, 0], [2, -3], [6, 0], [2, 3]], 1.2, 2.6, hex('#5a5288'), 0, 0.4, 1);
+  for (const sz of [1, -1]) beam(g, [-13, 0.6, 0.6 * sz], [0, 0.6, 8.6 * sz], 0.25, hex('#b070ff'), 1);
+  box(g, 10.6, 0, 0, 0.6, 1, 7, hex('#c090ff'), 1); M.furtif = mesh(g);
+  // bio-vaisseau : carapace organique, crête, gueule rouge, tentacules
+  g = Geo(); ell(g, 0, 0, 0, 13, 5, 7, hex('#5a3466'), 0, 14, 8, 0.12); for (let x = -8; x <= 8; x += 4) ell(g, x, 4.4, 0, 2.2, 2.4, 1.4, hex('#7a4a86'), 0, 8, 5);
+  ell(g, -12, 0, 0, 2.6, 2.6, 3.4, hex('#ff3a4a'), 0.9, 10, 6);
+  for (const z of [-4, -1.5, 1.5, 4]) { beam(g, [11, -1, z], [19, -2.5, z * 1.8], 0.6, hex('#6a8a4a')); ell(g, 19, -2.5, z * 1.8, 1, 1, 1, hex('#aaff70'), 1, 6, 4); }
+  for (const sz of [1, -1]) ell(g, -3, 0, 6.6 * sz, 2, 1, 1, hex('#aaff70'), 0.8, 6, 4);
+  M.biovaisseau = mesh(g);
   g = Geo(); seed = 7;
   for (let k = 0; k < 6; k++) box(g, (rnd() - 0.5) * 22, (rnd() - 0.5) * 6, (rnd() - 0.5) * 14, 4 + rnd() * 10, 2 + rnd() * 3, 3 + rnd() * 8, hex('#6a6f7a'), 0, rnd() * 3);
   box(g, -4, 4, 0, 2, 2, 2, hex('#5f8'), 1); M.wreck = mesh(g);
@@ -1887,6 +1999,7 @@ function drawShipFx() {
   // repères au bord de la vue : ce qui approche hors champ
   for (const e of enemies) edgeMark([e.x, e.y, e.z], ETYPE[e.type || 'chasseur'].glow, e.type === 'amiral' ? 9 : e.type === 'drone' ? 4 : ETYPE[e.type].heavy || e.type === 'porte' ? 8 : 6);
   if (wreck) edgeMark([wreck.x, wreck.y, wreck.z], '80,255,120', 5);
+  if (visitor && !visitor.leave) edgeMark([visitor.x, visitor.y, visitor.z], '255,220,120', 6);
   if (Math.sin(t * 2.5) > 0.5) { const a = project(sw([T().len / 2 - 10, 0, 0])); glowAt(a[0], a[1], 4, '80,255,120', 1); }
 }
 // effets des objets libres : tirs, lueurs des pirates, épave, particules
@@ -1921,7 +2034,7 @@ function draw3D() {
   if (!BGLAYER) for (const a of asteroids) draw(a.mesh, a.x, a.y, a.z, a.rot, a.flash > 0 ? [3, 3, 3] : [1, 1, 1]);
   if (wreck && !BGLAYER) draw(M.wreck, wreck.x, wreck.y, wreck.z, t * 0.2);
   if (OVERLAY) {   // le calque ne montre pas le vaisseau : seulement ce qui se déplace sur le bureau (et le fond, rien)
-    if (!BGLAYER) { for (const e of enemies) draw(eMesh(e), e.x, e.y, e.z, e.ry, e.flash > 0 ? [3, 3, 3] : ETYPE[e.type || 'chasseur'].tint); drawPlumes(false); }
+    if (!BGLAYER) { for (const e of enemies) draw(eMesh(e), e.x, e.y, e.z, e.ry, eTint(e)); drawVisitor(); drawPlumes(false); }
     gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return;
   }
   const tr = T(), R = tr.room, alarm = enemies.length || boarders.length ? 0.5 + 0.5 * Math.sin(t * 6) : 0;
@@ -1975,7 +2088,8 @@ function draw3D() {
   // 3) liserés autour des ouvertures, tourelle, ennemis
   tr.slots.forEach((s, i) => { const p = slotW(i); draw(rimMesh(R), p[0], p[1], p[2], shipYaw, S.fire[i] > 0 ? [1.6, 0.6, 0.3] : [1, 1, 1], 0.6); });
   const tp = turretW(); draw(M.turret, tp[0], tp[1], tp[2], turretAng);
-  for (const e of enemies) draw(eMesh(e), e.x, e.y, e.z, e.ry, e.flash > 0 ? [3, 3, 3] : ETYPE[e.type || 'chasseur'].tint);
+  for (const e of enemies) draw(eMesh(e), e.x, e.y, e.z, e.ry, eTint(e));
+  drawVisitor();
   drawPlumes(true);
   gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -2056,16 +2170,25 @@ const ETYPE = {
   intercepteur: { n: 'Intercepteur',   hp: 2,  cool: [1.2, 2.4], tint: [1, 1, 1], glow: '80,220,255', dodge: 0.35, loot: 1, mesh: 'intercepteur', eng: 11, hit: 9 },   // S6+ : esquive un tir sur trois
   porte:        { n: 'Porte-drones',   hp: 14, cool: [99, 99],   tint: [1, 1, 1], glow: '255,210,60', loot: 3, mesh: 'porte', eng: 18, hit: 16 },                   // S9+ : lâche des drones
   drone:        { n: 'Drone',          hp: 0.8, cool: [1.5, 3],  tint: [1, 1, 1], glow: '255,90,70', loot: 0.3, mesh: 'drone', eng: 0, hit: 6 },
+  brulot:       { n: 'Brûlot',          hp: 1.5, cool: [99, 99], tint: [1, 1, 1], glow: '255,70,40', loot: 0.6, mesh: 'brulot', eng: 7, hit: 7 },            // S4+ : fonce et explose au contact
+  ork:          { n: 'Ferrailleur peau-verte', hp: 7, cool: [3, 4.5], tint: [1, 1, 1], glow: '255,120,40', loot: 2.5, mesh: 'ork', eng: 14, hit: 13, burst: 3 },   // S5+ : rafales imprécises
+  furtif:       { n: 'Corsaire furtif', hp: 5,  cool: [2.5, 4], tint: [1, 1, 1], glow: '190,120,255', loot: 2, mesh: 'furtif', eng: 12, hit: 11 },           // S7+ : camouflage intermittent
+  biovaisseau:  { n: 'Bio-vaisseau',    hp: 16, cool: [4, 6],   tint: [1, 1, 1], glow: '170,255,110', loot: 3.5, mesh: 'biovaisseau', eng: 0, hit: 15, heavy: true, regen: 0.03 },   // S10+ : se régénère
   croiseur:     { n: 'Croiseur blindé', hp: 18, cool: [6, 8],    tint: [1, 1, 1], glow: '190,210,255', armor: 0.5, heavy: true, loot: 4, mesh: 'croiseur', eng: 22, hit: 17 },   // S12+ : blindé
 };
 const eMesh = e => M[(ETYPE[e.type] || {}).mesh] || (e.type === 'amiral' ? M.boss : M.enemy);
+const eTint = e => e.flash > 0 ? [3, 3, 3] : e.cloak ? [0.12, 0.1, 0.2] : ETYPE[e.type || 'chasseur'].tint;
 const eHit = e => e.type === 'amiral' ? 22 : (ETYPE[e.type] || {}).hit || 10;
 // tirage du type d'un pirate selon la profondeur
 function pickEnemy() {
   const r = Math.random(), s = S.sector;
   if (s >= 12 && r < 0.1) return 'croiseur';
-  if (s >= 9 && r < 0.2) return 'porte';
-  if (s >= 6 && r < 0.34) return 'intercepteur';
+  if (s >= 10 && r < 0.17) return 'biovaisseau';
+  if (s >= 9 && r < 0.25) return 'porte';
+  if (s >= 7 && r < 0.33) return 'furtif';
+  if (s >= 6 && r < 0.44) return 'intercepteur';
+  if (s >= 5 && r < 0.53) return 'ork';
+  if (s >= 4 && r < 0.6) return 'brulot';
   const r2 = Math.random();
   return s >= 3 && r2 < 0.22 ? 'abordeur' : s >= 2 && r2 < 0.5 ? 'canonniere' : 'chasseur';
 }
@@ -2686,6 +2809,17 @@ function update(dt) {
       if (d < 50 / zoom) e.far = false;
       continue;
     }
+    if (e.type === 'brulot') {   // fonce sur la coque et explose
+      const h = sw([0, 2, 0]); e.ry = Math.atan2(h[2] - e.z, -(h[0] - e.x));
+      const dx = h[0] - e.x, dz = h[2] - e.z, d = Math.hypot(dx, dz), st = Math.min(d, 70 / zoom * dt); e.x += dx / (d || 1) * st; e.z += dz / (d || 1) * st;
+      if (d < 14) {
+        e.docked = true; const si = Math.random() * tr.slots.length | 0; hitShip({ x: e.x, y: e.y, z: e.z, heavy: true, si }); hitShip({ x: e.x, y: e.y, z: e.z, heavy: true, si });
+        burst([e.x, e.y, e.z], '255,150,40', 40, 90); shake = Math.max(shake, 0.5); log('Un brûlot explose contre la coque !');
+      }
+      continue;
+    }
+    if (e.type === 'furtif') e.cloak = Math.sin(e.ph * 0.9) > 0.35;
+    if (ETYPE[e.type].regen && e.flash < -2) e.hp = Math.min(ETYPE[e.type].hp * S.sector, e.hp + ETYPE[e.type].hp * S.sector * ETYPE[e.type].regen * dt);
     if (e.type === 'abordeur') {
       const h = unproject(sp0[0] + 30, sp0[1] - 8, 8);
       e.x += (h[0] - e.x) * Math.min(1, dt * 0.5); e.z += (h[2] - e.z) * Math.min(1, dt * 0.5);
@@ -2705,13 +2839,16 @@ function update(dt) {
     e.cool -= dt;
     if (e.type !== 'abordeur' && e.cool <= 0 && project([e.x, e.y, e.z])[1] > 5) {
       const si = Math.random() * tr.slots.length | 0, p = slotW(si), heavy = e.type === 'canonniere' || e.type === 'amiral' || !!ETYPE[e.type].heavy;
-      fire([e.x, e.y, e.z], [p[0] + (Math.random() - 0.5) * R.w * 0.6, p[1] + 4, p[2] + (Math.random() - 0.5) * R.d * 0.6], 1, false, heavy ? 110 : 140, { si, heavy });
+      for (let k = 0; k < (ETYPE[e.type].burst || 1); k++) {   // rafale : tirs dispersés, un peu décalés
+        const spread = k ? 1.6 : 0.6;
+        fire([e.x - k * 2, e.y, e.z + k * 1.5], [p[0] + (Math.random() - 0.5) * R.w * spread, p[1] + 4, p[2] + (Math.random() - 0.5) * R.d * spread], 1, false, (heavy ? 110 : 140) - k * 12, { si, heavy });
+      }
       const c = ETYPE[e.type].cool; e.cool = c[0] + Math.random() * (c[1] - c[0]);
     }
   }
   enemies = enemies.filter(e => !e.docked);
   const dShip = e => Math.hypot(e.x - ship[0], e.z - ship[2]);
-  const close = enemies.filter(e => !e.far && inView([e.x, e.y, e.z], 10));   // la tourelle ne vise que ce qui est en vue
+  const close = enemies.filter(e => !e.far && !e.cloak && inView([e.x, e.y, e.z], 10));   // la tourelle ne vise que ce qui est en vue
   const near = close.length ? close.reduce((a, b) => (dShip(a) < dShip(b) ? a : b)) : null;
   const tw = turretW();
   const want = near ? Math.atan2(-(near.z - tw[2]), near.x - tw[0]) : Math.sin(t * 0.4) * 0.4;
@@ -2726,7 +2863,7 @@ function update(dt) {
   for (const b of bullets) {
     b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.life -= dt;
     if (b.f) {
-      for (const e of enemies) if (Math.hypot(e.x - b.x, e.y - b.y, e.z - b.z) < eHit(e)) {
+      for (const e of enemies) if (!e.cloak && Math.hypot(e.x - b.x, e.y - b.y, e.z - b.z) < eHit(e)) {
         const E = ETYPE[e.type]; b.dead = true;
         if (E.dodge && Math.random() < E.dodge) { burst([b.x, b.y, b.z], '160,170,190', 3); break; }   // esquive
         const crit = hasR('de20') && Math.random() < 0.05 ? 5 : 1; if (crit > 1) burst([b.x, b.y, b.z], '255,240,120', 14, 60);
@@ -2773,6 +2910,7 @@ function update(dt) {
   boarders = boarders.filter(b => b.hp > 0);
 
   // ----- événements -----
+  updateVisitor(dt);
   if (!S.event && !enemies.length && !boarders.length) { S.evT -= dt; if (S.evT <= 0) { triggerEvent(); S.evT = 150 + Math.random() * 150; } }
   if (!enemies.length && !boarders.length && (radioT -= dt) <= 0) { radioT = 240 + Math.random() * 300; log(`Radio : « ${RADIO[Math.random() * RADIO.length | 0]} »`); }
 
@@ -2807,7 +2945,8 @@ function slotAt(mx, my) {
 }
 function pick(mx, my) {
   const near = (p, r) => { const a = project(p); return Math.hypot(a[0] - mx, a[1] - my) < r; };
-  for (const e of enemies) if (near([e.x, e.y, e.z], eHit(e) + 8)) return ['enemy', e];   // cibles mobiles : zone généreuse
+  for (const e of enemies) if (!e.cloak && near([e.x, e.y, e.z], eHit(e) + 8)) return ['enemy', e];
+  if (visitor && !visitor.leave && near([visitor.x, visitor.y, visitor.z], vR(visitor) * zoom + 8)) return ['visitor', visitor];   // cibles mobiles : zone généreuse
   if (wreck && near([wreck.x, wreck.y, wreck.z], 18)) return ['wreck', wreck];
   for (const a of asteroids) if (near([a.x, a.y, a.z], a.r * zoom + 6)) return ['ast', a];
   for (const b of boarders) if (near(sw([b.x, b.y + 4, b.z]), 6)) return ['boarder', b];
@@ -2824,6 +2963,7 @@ function updateTip() {
   if (!p) { tip.style.display = 'none'; return; }
   let s;
   if (p[0] === 'enemy') s = `${ETYPE[p[1].type || 'chasseur'].n} · ${Math.ceil(p[1].hp)} PV · clic = tirer`;
+  if (p[0] === 'visitor') s = `${(EVENTS.find(e => e.id === p[1].ev) || {}).t || 'Rencontre'} · clic = répondre`;
   else if (p[0] === 'wreck') s = `Épave · clic ×${p[1].hp} pour fouiller`;
   else if (p[0] === 'ast') s = `Astéroïde · ${Math.ceil(p[1].hp)} · clic = miner`;
   else if (p[0] === 'boarder') s = `Pirate à bord · ${Math.ceil(p[1].hp)} PV · clic = tirer`;
@@ -2848,6 +2988,7 @@ function handleClick(mx, my) {
   const p = pick(mx, my);
   if (tab && !(p && p[0] === 'slot' && !S.rooms[p[1]])) setTab(null);
   if (!p) return;
+  if (p[0] === 'visitor') { if (ROLE === 'ship') setTab('nav'); else if (IS_DESK) window.open('', 'plan'); return; }
   if (p[0] === 'enemy') { if (manualCd > 0) return; fire(turretTip(), [p[1].x, p[1].y, p[1].z], 2 * eLv('guns'), true, 400); manualCd = 0.7; }
   else if (p[0] === 'ast') { const a = p[1]; target = a; a.hp -= 1 + eLv('laser'); a.flash = 0.08; S.ore += 1; burst([a.x, a.y, a.z], '255,220,150', 6, 30); }
   else if (p[0] === 'boarder') { const b = p[1]; b.hp -= 3 * eLv('guns'); burst(sw([b.x, b.y + 4, b.z]), '120,230,255', 5, 15); }
@@ -3219,14 +3360,14 @@ const chan = IS_DESK && 'BroadcastChannel' in window ? new BroadcastChannel('voi
 let snap = null;
 function sendSnapshot() {
   chan.postMessage({ snap: {
-    S, enemies, bullets, parts, wreck, ship, zoom, t, glitch, shake, turretAng, shieldHit, shipYaw,
+    S, enemies, bullets, parts, wreck, visitor, ship, zoom, t, glitch, shake, turretAng, shieldHit, shipYaw,
     boarders: boarders.map(b => ({ pirate: true, slot: b.slot, in: b.in, x: b.x, y: b.y, z: b.z, face: b.face, moving: b.moving, hp: b.hp })),
     ast: asteroids.map(a => ({ id: a.id, v: a.v, x: a.x, y: a.y, z: a.z, r: a.r, rot: a.rot, flash: a.flash, hp: a.hp })),
     target: target ? target.id : 0,
   } });
 }
 function applySnapshot(m, light) {
-  ({ S, enemies, bullets, parts, wreck, ship, zoom, t, glitch, shake, turretAng, shieldHit, boarders } = m); shipYaw = m.shipYaw || 0;
+  ({ S, enemies, bullets, parts, wreck, visitor, ship, zoom, t, glitch, shake, turretAng, shieldHit, boarders } = m); shipYaw = m.shipYaw || 0;
   if (light) { asteroids = m.ast; return; }
   const keep = new Map();
   for (const a of m.ast) { a.mesh = astMeshes.get(a.id) || asteroidMesh(a.r, a.v); keep.set(a.id, a.mesh); }
