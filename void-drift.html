@@ -118,7 +118,7 @@ const FXOPT = {
   mode:   { label: 'Palette',   n: ['couleur', 'phosphore', 'ambre', 'mono'], v: [0, 1, 2, 3] },
   decor:  { label: 'Décor',     n: ['complet', 'discret', 'aucun'],            v: [1, 0.5, 0] },
   rendu:  { label: 'Rendu',     n: ['matériau', 'filtre'],                     v: [1, 0] },
-  glyphes: { label: 'Glyphes',  n: ['lisibles', 'en relief'],                   v: [0, 1] },
+  glyphes: { label: 'Glyphes',  n: ['semés', 'alignés', 'en relief'],          v: [0, 1, 2] },
   fond:   { label: 'Fond',      n: ['espace', 'transparent'],                  v: [0, 1] },
   suivi:  { label: 'Suivi',     n: ['calque', 'flèches'],                      v: [1, 0], desk: true },
   secousse: { label: 'Secousse', n: ['aucune', 'légère', 'forte'],             v: [0, 0.6, 1.2], desk: true },
@@ -197,7 +197,7 @@ function mkProg(vs, fs) {
 // --- jeux de glyphes (un seul atlas) ---
 // RAMP / EDGES : filtre du fond ; les autres : matériau ASCII des modèles, un jeu par matière
 const RAMP = ' .,:-=+*o#%@', EDGES = '|/-\\';
-const MSET = { hull: ' .:-=*#%@', hull1: ' .:-=+*#%@', hull2: ' .,:;ox%#@', plate: '[]', rock: ' .,:;ox%#@', glow: ' .:*oO@', body: ' .oO@', fire: ".'^*#", fire2: ".,'^*+xwW#" };
+const MSET = { hull: ' .:-=*#%@', hull1: ' .:-=+*#%@', hull2: ' .,:;ox%#@', hull3: ' .:coaO0@', plate: '[]', rock: ' .,:;ox%#@', glow: ' .:*oO@', body: ' .oO@', fire: ".'^*#", fire2: ".,'^*+xwW#" };
 const GLYPHS = RAMP + EDGES + Object.values(MSET).join('');
 const GOFF = {}; { let o = RAMP.length + EDGES.length; for (const k in MSET) { GOFF[k] = o; o += MSET[k].length; } }
 // matière d'un maillage (m.mat) : 0 coque, 1 roche, 2 corps (équipage, pirates)
@@ -232,7 +232,7 @@ precision highp float;
 in vec3 vN, vC, vO, vNo; in float vE;
 uniform vec3 uTint, uL, uView; uniform float uEm;
 uniform sampler2D uAtlas; uniform mat4 uVP;
-uniform vec2 uRes, uCell; uniform float uAscii, uTime, uMat, uMode, uGamma, uFire, uFH, uFR, uStyle, uFill, uPlate, uSize, uOut, uRamp, uLk, uLs, uMix;
+uniform vec2 uRes, uCell; uniform float uAscii, uTime, uMat, uMode, uGamma, uFire, uFH, uFR, uStyle, uFill, uPlate, uSize, uOut, uRamp, uLk, uLs, uMix, uJit, uDens, uCellK, uSRamp, uGS;
 out vec4 o;
 const float NG = ${GLYPHS.length}.0, ASP = 0.6;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -301,7 +301,29 @@ vec4 fireParts(){
   fc = mix(fc, vec3(1.0, 0.96, 0.78), clamp((mx - 1.5) * 0.15, 0.0, 0.35));
   return vec4(fc, cov);
 }
+// semis (uStyle > 1.5) : sur la coque, les glyphes ne sont plus rangés en lignes. Chaque case de surface a
+// au plus un glyphe, placé au hasard dans la case (uJit) ; sa présence suit la lumière au point (uDens),
+// son caractère est tramé entre deux niveaux. On évalue les 3×3 cases voisines : un glyphe peut déborder.
+vec4 scatter(float h){
+  vec2 cs = vec2(1.0, 1.0) * h * uCellK, c0 = floor(UV / cs);
+  vec4 best = vec4(0.0);
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 id = c0 + vec2(i, j);
+    float r1 = h21(id + AX * 17.0), r2 = h21(id * 1.7 + 3.1 + AX), r3 = h21(id * 2.3 + 7.7 + AX);
+    vec2 ctr = (id + 0.5 + (vec2(r1, r2) - 0.5) * uJit) * cs;
+    float Lc = clamp(L + dot(GL, ctr - UV), 0.0, 2.0);
+    if (r3 > uDens + (1.0 - uDens) * clamp(Lc * 1.4, 0.0, 1.0)) continue;   // ombre : glyphes plus rares
+    float k = clamp(pow(Lc, uGamma) * 1.1 + (r1 - 0.5) * 0.18, 0.0, 0.999);
+    float g = uSRamp > 1.5 ? ${GOFF.hull3}.0 + max(2.0, floor(k * ${MSET.hull3.length}.0))
+            : uSRamp > 0.5 ? ${GOFF.hull2}.0 + max(2.0, floor(k * ${MSET.hull2.length}.0))
+            : ${GOFF.hull1}.0 + max(2.0, floor(k * ${MSET.hull1.length}.0));
+    float m = glyph(g, UV - ctr, vec2(ASP, 1.0) * h, 0.0, uGS * (0.8 + 0.3 * r3));
+    if (m > best.a) best = vec4(LIT / max(max(LIT.r, max(LIT.g, LIT.b)), 1e-3) * clamp(0.55 + Lc * 1.5, 0.0, 1.0) * m, m);
+  }
+  return best;
+}
 vec4 layer(float h){
+  if (uStyle > 1.5 && uMat < 0.5 && EMI < 0.5 && uFire == 0.0) return scatter(h);
   vec2 cs = vec2(ASP, 1.0) * h, uv = UV, bid = floor(UV / cs);
   float t = uTime, seedA = AX * 31.7 + log2(h) * 7.3;
   // flammes : le motif monte le long de la face et ondule. uFire > 1.5 : nappe de flammes en volume
@@ -433,14 +455,17 @@ const L3 = { aP: gl.getAttribLocation(P3, 'aP'), aN: gl.getAttribLocation(P3, 'a
 const U3 = n => gl.getUniformLocation(P3, n);
 const u3 = { VP: U3('uVP'), M: U3('uM'), Tint: U3('uTint'), L: U3('uL'), View: U3('uView'), Em: U3('uEm'),
   Atlas: U3('uAtlas'), Res: U3('uRes'), Cell: U3('uCell'), Ascii: U3('uAscii'), Time: U3('uTime'), Mat: U3('uMat'),
-  Mode: U3('uMode'), Gamma: U3('uGamma'), Fire: U3('uFire'), FH: U3('uFH'), FR: U3('uFR'), Ramp: U3('uRamp'), Lk: U3('uLk'), Ls: U3('uLs'), Mix: U3('uMix'), Out: U3('uOut'), Style: U3('uStyle'), Fill: U3('uFill'), Plate: U3('uPlate'), Size: U3('uSize') };
+  Mode: U3('uMode'), Gamma: U3('uGamma'), Fire: U3('uFire'), FH: U3('uFH'), FR: U3('uFR'), Ramp: U3('uRamp'), Lk: U3('uLk'), Ls: U3('uLs'), Mix: U3('uMix'), Jit: U3('uJit'), Dens: U3('uDens'), CellK: U3('uCellK'), SRamp: U3('uSRamp'), GS: U3('uGS'), Out: U3('uOut'), Style: U3('uStyle'), Fill: U3('uFill'), Plate: U3('uPlate'), Size: U3('uSize') };
 // réglages du matériau ASCII, retenus après comparaison de captures (FX › Glyphes) :
-// - « lisibles » : glyphes droits à l'écran mais ancrés sur la surface, tous de même taille, choisis selon l'éclairage
+// - « semés » (défaut) : sur la coque, glyphes serrés placés au hasard dans leur case et qui se chevauchent
+//   (pas de rangées), caractères ronds « , : ; o x % # @ » tramés selon l'éclairage de la face ;
+// - « alignés » : glyphes droits à l'écran mais ancrés sur la surface, tous de même taille, choisis selon l'éclairage
 //   de la face (chaque orientation a son caractère), fond plus plein et contour de 1,5 px ;
 // - « en relief » : glyphes posés sur les faces (perspective dans les 3 axes), tailles mélangées, tôles [=====].
-const MATV = { style: 1, fill: 0.4, plate: 0, size: 0.2, outline: 1.5, ramp: 1, lk: 1, ls: 0.45, mix: 0 };
+const MATV = { style: 2, fill: 0.4, plate: 0, size: 0.2, outline: 1.5, ramp: 1, lk: 1, ls: 0.45, mix: 0, jit: 0.9, dens: 1, cellk: 0.65, gs: 1.3, sramp: 1 };
+const MAT_ALIGN = { style: 1, fill: 0.4, plate: 0, size: 0.2, outline: 1.5, ramp: 1, lk: 1, ls: 0.45, mix: 0 };
 const MAT_RELIEF = { style: 0, fill: 0.35, plate: 1, size: 0.2, outline: 1.5, ramp: 0, lk: 1, ls: 0.45, mix: 1 };
-const matV = () => S.fx.glyphes === 1 ? MAT_RELIEF : MATV;
+const matV = () => S.fx.glyphes === 2 ? MAT_RELIEF : S.fx.glyphes === 1 ? MAT_ALIGN : MATV;
 let noOutline = false;   // flammes et panaches : pas de contour
 
 // --- programme ASCII, en deux passes ---
@@ -1801,7 +1826,8 @@ function draw3D() {
     gl.uniform1f(u3.Ascii, matRender() ? 1 : 0); gl.uniform1f(u3.Time, t); gl.uniform1f(u3.Mode, S.fx.mode);
     gl.uniform1f(u3.Gamma, FXOPT.gamma.v[S.fx.gamma]); gl.uniform1f(u3.Fire, 0);
     const mv = matV(); gl.uniform1f(u3.Style, mv.style); gl.uniform1f(u3.Fill, mv.fill); gl.uniform1f(u3.Plate, mv.plate); gl.uniform1f(u3.Size, mv.size);
-    gl.uniform1f(u3.Ramp, mv.ramp); gl.uniform1f(u3.Lk, mv.lk); gl.uniform1f(u3.Ls, mv.ls); gl.uniform1f(u3.Mix, mv.mix); }
+    gl.uniform1f(u3.Ramp, mv.ramp); gl.uniform1f(u3.Lk, mv.lk); gl.uniform1f(u3.Ls, mv.ls); gl.uniform1f(u3.Mix, mv.mix);
+    gl.uniform1f(u3.Jit, mv.jit ?? 0); gl.uniform1f(u3.Dens, mv.dens ?? 1); gl.uniform1f(u3.CellK, mv.cellk ?? 1); gl.uniform1f(u3.SRamp, mv.sramp ?? 0); gl.uniform1f(u3.GS, mv.gs ?? 1); }
   if (!BGLAYER) for (const a of asteroids) draw(a.mesh, a.x, a.y, a.z, a.rot, a.flash > 0 ? [3, 3, 3] : [1, 1, 1]);
   if (wreck && !BGLAYER) draw(M.wreck, wreck.x, wreck.y, wreck.z, t * 0.2);
   if (OVERLAY) {   // le calque ne montre pas le vaisseau : seulement ce qui se déplace sur le bureau (et le fond, rien)
