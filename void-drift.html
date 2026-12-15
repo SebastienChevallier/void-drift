@@ -203,78 +203,147 @@ const GOFF = {}; { let o = RAMP.length + EDGES.length; for (const k in MSET) { G
 const MAT = { hull: 0, rock: 1, body: 2 };
 
 // --- programme 3D : matériau ASCII ---
-// Chaque fragment trouve sa case de caractère (même grille que le fond) et y dessine un glyphe choisi d'après
-// SON éclairage, extrapolé au centre de la case (dérivées écran) : une face plane garde un glyphe entier,
-// deux faces qui se rencontrent dans une case la partagent. La couleur reste celle du fragment : plus de détail
-// qu'un filtre qui moyenne la case. Silhouettes : glyphes orientés selon la normale à l'écran.
+// Les glyphes vivent SUR la surface des modèles, pas sur une grille d'écran :
+// - repère de surface : projection de la position (repère du modèle) sur le plan de l'axe dominant de la normale.
+//   Les caractères suivent donc chaque face, tournent et se déforment avec le modèle dans les trois axes.
+// - niveau de détail sans limite : la taille d'une case (unités du modèle) est choisie pour faire ~une case de texte
+//   à l'écran ; en zoomant, des glyphes plus petits apparaissent (fondu entre deux niveaux, puissances de 2).
+// - tailles mélangées : des cases fusionnent par 2×2 (gros glyphes) ou se divisent (petits), surtout là où l'éclairage varie.
+// - chaque glyphe a sa rotation, sa taille et son jitter ; lumières qui tournent et pulsent ; flammes qui montent.
 // uAscii = 0 : couleur brute (rendu « filtre » : le post-traitement fait les glyphes).
 const P3 = mkProg(`#version 300 es
 in vec3 aP, aN, aC; in float aE;
 uniform mat4 uVP, uM;
-out vec3 vN, vC, vO; out float vE;
-void main(){ vN = mat3(uM) * aN; vC = aC; vE = aE; vO = aP; gl_Position = uVP * uM * vec4(aP, 1.0); }`,
+out vec3 vN, vC, vO, vNo; out float vE;
+void main(){ vN = mat3(uM) * aN; vNo = aN; vC = aC; vE = aE; vO = aP; gl_Position = uVP * uM * vec4(aP, 1.0); }`,
 `#version 300 es
 precision highp float;
-in vec3 vN, vC, vO; in float vE;
+in vec3 vN, vC, vO, vNo; in float vE;
 uniform vec3 uTint, uL, uView; uniform float uEm;
 uniform sampler2D uAtlas; uniform mat4 uVP;
-uniform vec2 uRes, uCell; uniform float uAscii, uTime, uMat, uMode, uGamma, uFire;
+uniform vec2 uRes, uCell; uniform float uAscii, uTime, uMat, uMode, uGamma, uFire, uFH, uFR;
 out vec4 o;
-const float NG = ${GLYPHS.length}.0;
+const float NG = ${GLYPHS.length}.0, ASP = 0.6;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float lum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
-void main(){
-  vec3 n = normalize(vN);
-  float d = max(dot(n, uL), 0.0);
-  float facing = abs(dot(n, uView)), rim = pow(1.0 - facing, 3.0);
-  vec3 c = vC * uTint;
-  float emi = clamp(vE + uEm, 0.0, 1.0);
-  vec3 lit = mix(c * (0.2 + 0.95 * d) + rim * 0.22 * vec3(0.6, 0.75, 1.0), c * 1.5, emi);
-  if (uAscii < 0.5) { o = vec4(lit, 1.0); return; }
-  vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
-  vec2 cell = floor(p / uCell), inC = fract(p / uCell), dc = (cell + 0.5) * uCell - p;
-  float L = lum(lit);
-  float Lc = clamp(L + dFdx(L) * dc.x - dFdy(L) * dc.y, 0.0, 2.0);   // éclairage au centre de la case
-  float g;
-  vec2 ns = (uVP * vec4(n, 0.0)).xy; ns.y = -ns.y;
-  if (facing < 0.28 && length(ns) > 1e-4 && emi < 0.5) {
-    // silhouette : trait orienté le long du bord
-    float a = mod(atan(ns.y, ns.x) + 3.14159265, 3.14159265);
-    g = ${RAMP.length}.0 + mod(floor(a / 0.7853982 + 0.5), 4.0);
-  } else if (uFire > 0.0 && h21(cell + floor(uTime * 9.0)) < uFire) {
-    g = ${GOFF.fire}.0 + floor(h21(cell * 3.1 + floor(uTime * 12.0)) * ${MSET.fire.length}.0);
-    lit = mix(vec3(1.0, 0.45, 0.1), vec3(1.0, 0.85, 0.3), h21(cell + uTime));
-  } else if (emi > 0.5) {
-    // lumières : glyphes qui scintillent
+float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+// état partagé par les deux niveaux de détail
+vec2 UV, DX, DY, GL; float L, EMI, FACING, AX, CMPX; vec3 LIT, N;
+// glyphe (indice g) dans un repère local centré (unités du modèle), case de taille cs, rotation a, échelle sc
+float glyph(float g, vec2 p, vec2 cs, float a, float sc){
+  float c = cos(a), s = sin(a); mat2 R = mat2(c, -s, s, c);
+  vec2 q = R * p / (cs * sc) + 0.5; q.y = 1.0 - q.y;
+  if (any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0)))) return 0.0;
+  vec2 gx = R * DX / (cs * sc), gy = R * DY / (cs * sc);
+  float m = textureGrad(uAtlas, vec2((g + q.x) / NG, q.y), vec2(gx.x / NG, gx.y), vec2(gy.x / NG, gy.y)).r;
+  return smoothstep(0.18, 0.62, m);   // trait net, même minifié
+}
+// une couche de glyphes de hauteur de case h (unités du modèle) : rgb = couleur, a = couverture
+vec4 layer(float h){
+  vec2 cs = vec2(ASP, 1.0) * h, uv = UV;
+  float t = uTime, seedA = AX * 31.7 + log2(h) * 7.3;
+  // flammes : le motif monte le long de la face et ondule. uFire > 1.5 : nappe de flammes en volume
+  // (plans croisés dans la salle) dont seuls les glyphes de feu sont dessinés, de plus en plus rares en hauteur.
+  // uFire > 3.5 : panache de réacteur (plans le long de -x) : le « haut » de la flamme est l'arrière du réacteur.
+  float fire = 0.0, fI = uFire > 3.5 ? uFire - 3.5 : uFire > 1.5 ? uFire - 1.5 : uFire;
+  if (uFire > 0.0) {
+    vec2 fu = uv / h; fu.x += sin(fu.y * 0.9 + t * 6.0) * 0.35;
+    float n = vnoise(fu * vec2(0.6, 0.35) - vec2(0.0, t * 2.6)) * 0.65 + vnoise(fu * 1.3 - vec2(t * 0.7, t * 5.0)) * 0.35;
+    if (uFire > 3.5) {
+      float y = clamp(-vO.x / uFH, 0.0, 1.0), rr = abs(UV.x) / (uFR * (1.0 - 0.6 * y));
+      fire = smoothstep(0.25, 0.75, n * (0.8 + fI) * (1.0 - y) * 1.8 + (1.0 - y) * 0.2) * (1.0 - smoothstep(0.55, 1.0, rr));
+    }
+    else if (uFire > 1.5) { float y = clamp(vO.y / uFH, 0.0, 1.0); fire = smoothstep(0.3, 0.8, n * (0.9 + fI) * (1.0 - y) * 1.7 - y * 0.25); }
+    else fire = smoothstep(0.6 - fI * 0.7, 0.95, n);
+    if (fire > 0.05) { cs *= 1.4; uv.y -= t * h * (uFire > 3.5 ? 12.0 : 4.0); }   // grosses cases de flamme qui défilent vers le haut
+  }
+  // découpage : fusion 2×2 (gros glyphes) ou division (petits) selon un hachage et la variation d'éclairage
+  vec2 id = floor(uv / cs), P = floor(uv / (cs * 2.0));
+  float detail = clamp(length(GL) * h * 3.0, 0.0, 1.0);
+  if (fire > 0.05) {}
+  else if (h21(P + seedA) < 0.16 * (1.0 - detail) && EMI < 0.5) { cs *= 2.0; id = P + 1000.0; }
+  else if (h21(id * 1.37 + seedA) < 0.07 + 0.45 * detail) { cs *= 0.5; id = floor(uv / cs) + 2000.0; }
+  vec2 ctr = (floor(uv / cs) + 0.5) * cs, p = uv - ctr;
+  float hc = h21(id + seedA), hd = h21(id * 2.1 + seedA + 5.0);
+  float Lc = clamp(L + dot(GL, ctr - UV), 0.0, 2.0);   // éclairage au centre de SA case
+  vec3 col = LIT;
+  float g, a = 0.0, sc = 0.82 + 0.18 * hd;
+  if (FACING < 0.28 && EMI < 0.5 && fire < 0.05) {
+    // silhouette : trait le long du bord (l'axe le moins écrasé de la face)
+    g = ${RAMP.length}.0 + (CMPX > 0.5 ? 0.0 : 2.0); sc = 1.0;
+  } else if (fire > 0.05) {
+    g = ${GOFF.fire}.0 + min(floor(fire * ${MSET.fire.length}.0 + hc * 0.8), ${MSET.fire.length - 1}.0);
+    a = sin(t * 7.0 + hc * 6.3) * 0.25;
+    sc = 0.75 + 0.45 * fire + 0.15 * sin(t * 11.0 + hd * 9.0);
+    p += vec2(sin(t * 13.0 + hc * 9.0), cos(t * 9.0 + hd * 7.0)) * cs * 0.06;
+    col = mix(vec3(1.0, 0.25, 0.05), vec3(1.0, 0.92, 0.5), fire * (0.6 + 0.4 * h21(id + floor(t * 10.0))));
+    if (uFire > 3.5) col = mix(uTint, vec3(1.0, 1.0, 0.92), fire * fire * 0.8);
+    Lc = 0.6 + fire;
+  } else if (EMI > 0.5) {
+    // lumières : glyphes qui tournent, pulsent et changent
     float k = clamp(Lc * 0.8, 0.0, 0.999) * ${MSET.glow.length}.0;
-    g = ${GOFF.glow}.0 + min(floor(k + step(0.5, h21(cell + floor(uTime * 6.0))) ), ${MSET.glow.length - 1}.0);
+    g = ${GOFF.glow}.0 + min(floor(k + step(0.5, h21(id + floor(t * 6.0 + hc * 3.0)))), ${MSET.glow.length - 1}.0);
+    a = t * (hc - 0.5) * 3.0;
+    sc = 0.75 + 0.25 * sin(t * 5.0 + hd * 6.3);
   } else {
     float k = clamp(pow(Lc, uGamma) * 1.1, 0.0, 0.999);
     if (uMat > 1.5) g = ${GOFF.body}.0 + floor(k * ${MSET.body.length}.0);
-    else if (uMat > 0.5) g = ${GOFF.rock}.0 + floor(clamp(k + (h21(cell) - 0.5) * 0.15, 0.0, 0.999) * ${MSET.rock.length}.0);
-    else {
-      // coque : joints de plaques (repère du modèle, ils suivent le vaisseau) et léger tramage par case
+    else if (uMat > 0.5) {
+      g = ${GOFF.rock}.0 + floor(clamp(k + (hc - 0.5) * 0.15, 0.0, 0.999) * ${MSET.rock.length}.0);
+      a = hd * 6.2832;
+    } else {
+      // coque : joints de plaques et quelques glyphes tournés d'un quart de tour
       vec3 q = abs(fract(vO / 9.0) - 0.5);
-      float seam = step(0.44, max(q.x, q.z)) * step(abs(n.y), 0.9) + step(0.45, max(q.x, q.z)) * step(0.9, abs(n.y));
-      k = clamp(k + (h21(cell) - 0.5) * 0.14 - seam * 0.3, 0.0, 0.999);
+      float seam = step(0.44, max(q.x, q.z)) * step(abs(N.y), 0.9) + step(0.45, max(q.x, q.z)) * step(0.9, abs(N.y));
+      k = clamp(k + (hc - 0.5) * 0.14 - seam * 0.3, 0.0, 0.999);
       g = ${GOFF.hull}.0 + max(1.0, floor(k * ${MSET.hull.length}.0));
+      if (hd > 0.88) a = 1.5708 * floor(hd * 40.0);
     }
+    if (abs(sin(a)) > 0.01) sc *= ASP;   // un glyphe tourné doit tenir dans sa case
   }
-  float m = texture(uAtlas, vec2((g + inC.x) / NG, inC.y)).r;
-  vec3 tint = lit / max(max(lit.r, max(lit.g, lit.b)), 1e-3);
+  float m = glyph(g, p, cs, a, sc);
+  vec3 tint = col / max(max(col.r, max(col.g, col.b)), 1e-3);
   if (uMode > 0.5 && uMode < 1.5) tint = vec3(0.35, 1.0, 0.55);
   else if (uMode > 1.5 && uMode < 2.5) tint = vec3(1.0, 0.7, 0.25);
   else if (uMode > 2.5) tint = vec3(0.92);
-  float bright = clamp(0.35 + Lc * 1.6, 0.0, 1.0);
-  // fond de case sombre, de la couleur de la surface : le modèle reste plein, sans trous entre les lignes
-  vec3 under = (uMode > 0.5 ? tint * L : lit) * 0.16;
-  o = vec4(tint * bright * m + under, 1.0);
+  return vec4(tint * clamp(0.35 + Lc * 1.6, 0.0, 1.0) * m, m);
+}
+void main(){
+  vec3 n = normalize(vN); N = n;
+  float d = max(dot(n, uL), 0.0);
+  FACING = abs(dot(n, uView)); float rim = pow(1.0 - FACING, 3.0);
+  vec3 c = vC * uTint;
+  EMI = clamp(vE + uEm, 0.0, 1.0);
+  LIT = mix(c * (0.2 + 0.95 * d) + rim * 0.22 * vec3(0.6, 0.75, 1.0), c * 1.5, EMI);
+  if (uAscii < 0.5) { o = vec4(LIT, 1.0); return; }
+  L = lum(LIT);
+  // repère de surface : plan de l'axe dominant de la normale (repère du modèle), sans miroir
+  vec3 no = normalize(vNo), an = abs(no);
+  if (an.x >= an.y && an.x >= an.z) { UV = vec2(-vO.z * sign(no.x), vO.y); AX = 0.0; }
+  else if (an.z >= an.y) { UV = vec2(vO.x * sign(no.z), vO.y); AX = 1.0; }
+  else { UV = vec2(vO.x, -vO.z * sign(no.y)); AX = 2.0; }
+  if (uFire > 3.5) UV = vec2(AX > 1.5 ? vO.z : vO.y, -vO.x);   // panache : v suit le jet
+  DX = dFdx(UV); DY = dFdy(UV);
+  // gradient de l'éclairage dans le repère de surface (pour l'extrapoler au centre de chaque case)
+  mat2 J = mat2(DX, DY);   // colonnes : dérivées écran (x, y) des coordonnées de surface
+  GL = abs(determinant(J)) > 1e-9 ? inverse(transpose(J)) * vec2(dFdx(L), dFdy(L)) : vec2(0.0);
+  CMPX = step(length(vec2(DX.y, DY.y)), length(vec2(DX.x, DY.x)));   // 1 : u plus écrasé que v (bord vertical)
+  // niveau de détail : une case ≈ une case de texte à l'écran, quel que soit le zoom
+  float fp = max(max(length(DX), length(DY)), 1e-5);
+  float lv = log2(uCell.y * fp) + 0.55, l0 = floor(lv), w = smoothstep(0.25, 0.75, lv - l0);
+  vec4 A = layer(exp2(l0)), B = w > 0.001 ? layer(exp2(l0 + 1.0)) : vec4(0.0);
+  vec4 g = mix(A, B, w);
+  if (uFire > 1.5) { if (g.a < 0.15 || FACING < 0.3 || (uFire > 3.5 ? AX < 0.5 : AX > 1.5)) discard; o = vec4(g.rgb * 1.2, 1.0); return; }
+  vec3 tint = uMode > 0.5 ? vec3(L) * (uMode < 1.5 ? vec3(0.35, 1.0, 0.55) : uMode < 2.5 ? vec3(1.0, 0.7, 0.25) : vec3(0.92)) : LIT;
+  // fond sombre de la couleur de la surface : le modèle reste plein entre les glyphes
+  o = vec4(g.rgb + tint * 0.16 * (1.0 - g.a * 0.5), 1.0);
 }`);
 const L3 = { aP: gl.getAttribLocation(P3, 'aP'), aN: gl.getAttribLocation(P3, 'aN'), aC: gl.getAttribLocation(P3, 'aC'), aE: gl.getAttribLocation(P3, 'aE') };
 const U3 = n => gl.getUniformLocation(P3, n);
 const u3 = { VP: U3('uVP'), M: U3('uM'), Tint: U3('uTint'), L: U3('uL'), View: U3('uView'), Em: U3('uEm'),
   Atlas: U3('uAtlas'), Res: U3('uRes'), Cell: U3('uCell'), Ascii: U3('uAscii'), Time: U3('uTime'), Mat: U3('uMat'),
-  Mode: U3('uMode'), Gamma: U3('uGamma'), Fire: U3('uFire') };
+  Mode: U3('uMode'), Gamma: U3('uGamma'), Fire: U3('uFire'), FH: U3('uFH'), FR: U3('uFR') };
 
 // --- programme ASCII, en deux passes ---
 // 1) « cases » : une petite cible avec un texel par case de caractère. Moyenne des couleurs, contours (Sobel),
@@ -654,6 +723,33 @@ const meshCache = {};
 function cached(key, fn) { return meshCache[key] || (meshCache[key] = fn()); }
 // salle encastrée : sol et quatre murs séparés ; on ne dessine que les murs du fond,
 // ceux qui tournent le dos à la caméra (ils changent quand le vaisseau pivote)
+// panache de réacteur : deux plans en croix le long de -x (rayon r, longueur len)
+function plumeMesh(r, len) {
+  return cached(`plume${r}_${len}`, () => { const g = Geo(), c = hex('#ffffff');
+    box(g, -len / 2, 0, 0, len, r * 2, 0.05, c, 1); box(g, -len / 2, 0, 0, len, 0.05, r * 2, c, 1); return mesh(g); });
+}
+const rgb01 = s => s.split(',').map(v => v / 255);
+// panaches en glyphes animés (matériau ASCII) : réacteurs du vaisseau et des pirates
+function drawPlumes(withShip) {
+  if (!matRender()) return;
+  gl.depthMask(false);
+  const one = (pos, ry, r, len, col, k) => { gl.uniform1f(u3.FH, len); gl.uniform1f(u3.FR, r); gl.uniform1f(u3.Fire, 3.5 + k); draw(plumeMesh(r, Math.ceil(len / 8) * 8), pos[0], pos[1], pos[2], ry, col); };
+  if (withShip) { const eng = workers('engine'); for (const e of T().engines) one(sw(e.p), shipYaw, e.r * 1.3, 34 + eng * 8 + Math.sin(t * 9) * 3, rgb01(e.col), 0.3 + eng * 0.15); }
+  for (const e of enemies) {
+    const big = e.type === 'amiral', r = big ? 23 : ETYPE[e.type].eng ?? 11; if (!r) continue;
+    one(add([e.x, e.y, e.z], [r * Math.cos(e.ry), 0, -r * Math.sin(e.ry)]), e.ry + Math.PI, big ? 5 : 3, big ? 40 : 22, rgb01(ETYPE[e.type || 'chasseur'].glow), 0.4);
+  }
+  gl.uniform1f(u3.Fire, 0); gl.depthMask(true);
+}
+// nappes de flammes : quatre plans verticaux croisés (le shader n'y garde que les glyphes de feu)
+function flameMesh(R) {
+  return cached(`flame${R.w}_${R.d}_${R.h}`, () => {
+    const g = Geo(), H = R.h * 2.2, c = hex('#ff8030');
+    box(g, 0, H / 2, -R.d * 0.15, R.w * 0.85, H, 0.05, c, 1); box(g, 0, H / 2, R.d * 0.15, R.w * 0.7, H, 0.05, c, 1);
+    box(g, -R.w * 0.15, H / 2, 0, 0.05, H, R.d * 0.8, c, 1); box(g, R.w * 0.2, H / 2, 0, 0.05, H, R.d * 0.65, c, 1);
+    return mesh(g);
+  });
+}
 function shellParts(R) {
   return cached(`shell${R.w}_${R.d}_${R.h}`, () => {
     const { w, d, h } = R, lamp = hex('#fff2c8');
@@ -1542,7 +1638,7 @@ function drawFx() {
 function drawShipFx() {
   drawSceneFx();
   const eng = workers('engine');
-  for (const e of T().engines) {
+  if (!matRender()) for (const e of T().engines) {   // matériau ASCII : panaches en glyphes (drawPlumes)
     const p0 = sw(e.p), len = 18 + Math.random() * 8 + eng * 5;
     const a = project(p0), b = project(add(p0, rotY([-len, 0, 0])));
     for (let k = 3; k >= 1; k--) {
@@ -1561,7 +1657,7 @@ function drawShipFx() {
   // incendies et brèches
   T().slots.forEach((s, i) => {
     const p = project(add(slotW(i), [0, 2, 0]));
-    if (S.fire[i] > 0) for (let k = 0; k < 3; k++) glowAt(p[0] + (Math.random() - 0.5) * 14, p[1] + (Math.random() - 0.5) * 8, (6 + 14 * S.fire[i]) * zoom, '255,110,30', 0.5 + Math.random() * 0.3);
+    if (S.fire[i] > 0 && !matRender()) for (let k = 0; k < 3; k++) glowAt(p[0] + (Math.random() - 0.5) * 14, p[1] + (Math.random() - 0.5) * 8, (6 + 14 * S.fire[i]) * zoom, '255,110,30', 0.5 + Math.random() * 0.3);
     if (S.breach[i] > 0) glowAt(p[0], p[1], 9 * zoom, '160,220,255', 0.4 + Math.random() * 0.3);
   });
   if (target && workers('mining') > 0 && Math.random() > 0.1) {
@@ -1582,7 +1678,7 @@ function drawFreeFx() {
   }
   for (const e of enemies) {
     const big = e.type === 'amiral', r = big ? 23 : ETYPE[e.type].eng ?? 11, a = project(add([e.x, e.y, e.z], [r * Math.cos(e.ry), 0, -r * Math.sin(e.ry)]));
-    glowAt(a[0], a[1], big ? 14 : 7, ETYPE[e.type || 'chasseur'].glow, 0.7);
+    if (!matRender()) glowAt(a[0], a[1], big ? 14 : 7, ETYPE[e.type || 'chasseur'].glow, 0.7);
     if (big && e.max) {   // jauge de vie de l'amiral
       const c = project([e.x, e.y + 14, e.z]), w = 46, k = Math.max(0, e.hp / e.max);
       f2.fillStyle = 'rgba(255,60,40,.25)'; f2.fillRect(c[0] - w / 2, c[1] - 26, w, 4);
@@ -1603,7 +1699,7 @@ function draw3D() {
   if (!BGLAYER) for (const a of asteroids) draw(a.mesh, a.x, a.y, a.z, a.rot, a.flash > 0 ? [3, 3, 3] : [1, 1, 1]);
   if (wreck && !BGLAYER) draw(M.wreck, wreck.x, wreck.y, wreck.z, t * 0.2);
   if (OVERLAY) {   // le calque ne montre pas le vaisseau : seulement ce qui se déplace sur le bureau (et le fond, rien)
-    if (!BGLAYER) for (const e of enemies) draw(eMesh(e), e.x, e.y, e.z, e.ry, e.flash > 0 ? [3, 3, 3] : ETYPE[e.type || 'chasseur'].tint);
+    if (!BGLAYER) { for (const e of enemies) draw(eMesh(e), e.x, e.y, e.z, e.ry, e.flash > 0 ? [3, 3, 3] : ETYPE[e.type || 'chasseur'].tint); drawPlumes(false); }
     gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return;
   }
   const tr = T(), R = tr.room, alarm = enemies.length || boarders.length ? 0.5 + 0.5 * Math.sin(t * 6) : 0;
@@ -1648,10 +1744,17 @@ function draw3D() {
     inside.sort((a, b) => depthOf(rotY([a.x, a.y, a.z])) - depthOf(rotY([b.x, b.y, b.z]))).forEach(o => (o.pirate ? drawBoarder : drawCrew)(o));
   }
   gl.disable(gl.STENCIL_TEST); gl.depthMask(true); gl.enable(gl.DEPTH_TEST);
+  // flammes en volume (matériau ASCII) : elles sortent des salles en feu, sans masquer ce qui est derrière
+  if (matRender() && S.fire.some(f => f > 0)) {
+    gl.depthMask(false); gl.uniform1f(u3.FH, R.h * 2.2);
+    tr.slots.forEach((s, i) => { if (S.fire[i] > 0) { const p = slotW(i); gl.uniform1f(u3.Fire, 1.5 + Math.min(1, S.fire[i])); draw(flameMesh(R), p[0], p[1] - R.h, p[2], shipYaw); } });
+    gl.uniform1f(u3.Fire, 0); gl.depthMask(true);
+  }
   // 3) liserés autour des ouvertures, tourelle, ennemis
   tr.slots.forEach((s, i) => { const p = slotW(i); draw(rimMesh(R), p[0], p[1], p[2], shipYaw, S.fire[i] > 0 ? [1.6, 0.6, 0.3] : [1, 1, 1], 0.6); });
   const tp = turretW(); draw(M.turret, tp[0], tp[1], tp[2], turretAng);
   for (const e of enemies) draw(eMesh(e), e.x, e.y, e.z, e.ry, e.flash > 0 ? [3, 3, 3] : ETYPE[e.type || 'chasseur'].tint);
+  drawPlumes(true);
   gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
