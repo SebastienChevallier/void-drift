@@ -197,7 +197,7 @@ function mkProg(vs, fs) {
 // --- jeux de glyphes (un seul atlas) ---
 // RAMP / EDGES : filtre du fond ; les autres : matériau ASCII des modèles, un jeu par matière
 const RAMP = ' .,:-=+*o#%@', EDGES = '|/-\\';
-const MSET = { hull: ' .:-=*#%@', hull1: ' .:-=+*#%@', hull2: ' .,:;ox%#@', plate: '[]', rock: ' .,:;ox%#@', glow: ' .:*oO@', body: ' .oO@', fire: ".'^*#" };
+const MSET = { hull: ' .:-=*#%@', hull1: ' .:-=+*#%@', hull2: ' .,:;ox%#@', plate: '[]', rock: ' .,:;ox%#@', glow: ' .:*oO@', body: ' .oO@', fire: ".'^*#", fire2: ".,'^*+xwW#" };
 const GLYPHS = RAMP + EDGES + Object.values(MSET).join('');
 const GOFF = {}; { let o = RAMP.length + EDGES.length; for (const k in MSET) { GOFF[k] = o; o += MSET[k].length; } }
 // matière d'un maillage (m.mat) : 0 coque, 1 roche, 2 corps (équipage, pirates)
@@ -259,6 +259,44 @@ float glyph(float g, vec2 p, vec2 cs, float a, float sc){
   return smoothstep(0.18, 0.62, m);   // trait net, même minifié
 }
 // une couche de glyphes de hauteur de case h (unités du modèle) : rgb = couleur, a = couverture
+// feu « libre » des salles : des particules-glyphes qui montent hors de toute grille, ondulent, tournent,
+// se superposent (addition) ; le caractère dépend de la chaleur et de la taille (braise « . , » → langue « ^ * x » →
+// cœur « w W # »), la couleur de la chaleur seule (blanc-jaune → orange → rouge → fumée).
+vec4 fireParts(){
+  float s0 = uCell.y * FP * 1.8, cw = s0 * 0.5, H = uFH, fI = clamp(uFire - 1.5, 0.0, 1.0);
+  float c0 = floor(UV.x / cw);
+  vec3 acc = vec3(0.0); float cov = 0.0;
+  for (int dc = -1; dc <= 1; dc++) {
+    float colI = c0 + float(dc);
+    for (int k = 0; k < 6; k++) {
+      vec2 sd = vec2(colI, float(k) * 7.13 + AX * 3.1);
+      float r1 = h21(sd), r2 = h21(sd + 3.7), r3 = h21(sd + 9.1);
+      if (r3 > 0.5 + 0.5 * fI) continue;                        // feu faible : moins de particules
+      float T = 0.7 + r1 * 0.9;                                    // durée de vie
+      float age = fract(uTime / T + r2 + float(k) * 0.167);
+      float y = pow(age, 0.75) * H * (0.7 + 0.3 * fI);
+      float x = (colI + 0.5 + (r1 - 0.5) * 0.7) * cw
+              + sin(uTime * (2.0 + r2 * 3.0) + r1 * 6.28 + age * 5.0) * cw * (0.25 + 0.6 * age);
+      float size = s0 * (0.45 + 0.6 * r2) * (1.1 - 0.7 * age);
+      float heat = clamp(pow(1.0 - age, 0.7) * (0.8 + 0.3 * r3) * (0.75 + 0.25 * fI) + 0.12, 0.0, 1.0);
+      float hs = clamp(heat * 0.65 + size / (s0 * 1.4) * 0.35, 0.0, 0.999);
+      float g = ${GOFF.fire2}.0 + floor(hs * ${MSET.fire2.length}.0);
+      vec2 gs = vec2(ASP, 1.0) * size;
+      float an = sin(uTime * 5.0 + r1 * 9.0) * 0.3 * age;
+      float ca = cos(an), sa = sin(an); mat2 R = mat2(ca, -sa, sa, ca);
+      vec2 q = R * (UV - vec2(x, y)) / gs + 0.5; q.y = 1.0 - q.y;
+      if (any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0)))) continue;
+      vec2 gx = R * DX / gs, gy = R * DY / gs;
+      float m = textureGrad(uAtlas, vec2((g + q.x) / NG, q.y), vec2(gx.x / NG, gx.y), vec2(gy.x / NG, gy.y)).r;
+      m = smoothstep(0.18, 0.6, m) * smoothstep(1.0, 0.7, age) * smoothstep(0.0, 0.06, age);
+      vec3 c = heat > 0.7 ? mix(vec3(1.0, 0.6, 0.15), vec3(1.0, 0.88, 0.45), (heat - 0.7) / 0.3)
+             : heat > 0.4 ? mix(vec3(0.9, 0.2, 0.05), vec3(1.0, 0.6, 0.15), (heat - 0.4) / 0.3)
+             : mix(vec3(0.25, 0.22, 0.22), vec3(0.9, 0.2, 0.05), heat / 0.4);
+      acc += c * m * (0.9 + 0.6 * heat); cov = max(cov, m);
+    }
+  }
+  return vec4(acc / max(1.0, max(acc.r, max(acc.g, acc.b))), cov);   // superpositions additives : on borne sans blanchir la teinte
+}
 vec4 layer(float h){
   vec2 cs = vec2(ASP, 1.0) * h, uv = UV, bid = floor(UV / cs);
   float t = uTime, seedA = AX * 31.7 + log2(h) * 7.3;
@@ -359,6 +397,7 @@ void main(){
   // niveau de détail : une case ≈ une case de texte à l'écran, quel que soit le zoom
   float fp = max(max(length(DX), length(DY)), 1e-5); FP = fp;
   JI = abs(determinant(J)) > 1e-12 ? inverse(J) : mat2(0.0);
+  if (uFire > 1.5 && uFire < 3.5) { vec4 f = fireParts(); if (f.a < 0.08 || AX > 1.5 || FACING < 0.2) discard; o = vec4(f.rgb, 1.0); return; }
   float lv = log2(uCell.y * fp) + uSize, l0 = floor(lv), w = smoothstep(0.25, 0.75, lv - l0);
   vec4 A = layer(exp2(l0)), B = w > 0.001 ? layer(exp2(l0 + 1.0)) : vec4(0.0);
   vec4 g = mix(A, B, w);
@@ -782,8 +821,9 @@ function drawPlumes(withShip) {
 // nappes de flammes : quatre plans verticaux croisés (le shader n'y garde que les glyphes de feu)
 function flameMesh(R) {
   return cached(`flame${R.w}_${R.d}_${R.h}`, () => {
-    const g = Geo(), H = R.h * 2.2, c = hex('#ff8030');
-    box(g, 0, H / 2, 0, R.w * 0.85, H, 0.05, c, 1); box(g, 0, H / 2, 0, 0.05, H, R.d * 0.8, c, 1);
+    const g = Geo(), H = R.h * 3.4, c = hex('#ff8030');
+    for (const z of [-0.25, 0, 0.25]) box(g, 0, H / 2, R.d * z, R.w * 0.85, H, 0.05, c, 1);
+    for (const x of [-0.2, 0.2]) box(g, R.w * x, H / 2, 0, 0.05, H, R.d * 0.8, c, 1);
     return mesh(g);
   });
 }
@@ -1785,7 +1825,7 @@ function draw3D() {
   gl.disable(gl.STENCIL_TEST); gl.depthMask(true); gl.enable(gl.DEPTH_TEST);
   // flammes en volume (matériau ASCII) : elles sortent des salles en feu, sans masquer ce qui est derrière
   if (matRender() && S.fire.some(f => f > 0)) {
-    gl.depthMask(false); noOutline = true; gl.uniform1f(u3.FH, R.h * 2.2);
+    gl.depthMask(false); noOutline = true; gl.uniform1f(u3.FH, R.h * 3.4);
     tr.slots.forEach((s, i) => { if (S.fire[i] > 0) { const p = slotW(i); gl.uniform1f(u3.Fire, 1.5 + Math.min(1, S.fire[i])); draw(flameMesh(R), p[0], p[1] - R.h, p[2], shipYaw); } });
     gl.uniform1f(u3.Fire, 0); gl.depthMask(true); noOutline = false;
   }
