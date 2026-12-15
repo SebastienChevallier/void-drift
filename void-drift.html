@@ -508,6 +508,9 @@ const MAT_ALIGN = { style: 1, fill: 0.4, plate: 0, size: 0.2, outline: 1.5, ramp
 const MAT_RELIEF = { style: 0, fill: 0.35, plate: 1, size: 0.2, outline: 1.5, ramp: 0, lk: 1, ls: 0.45, mix: 1 };
 // - « classiques » (défaut) : le rendu d'origine, grille de cases de l'écran, sans contour.
 const MAT_CLASSIC = { style: 3, fill: 0.16, plate: 0, size: 0.2, outline: 0, ramp: 0, lk: 0, ls: 0.45, mix: 0 };
+// effets en glyphes 3D (feu en particules, panaches, tirs) : seulement hors du rendu classique,
+// qui garde les effets 2D d'origine (traînées, lueurs, traits)
+const fx3D = () => matRender() && (S.fx.glyphes || 0) !== 0;
 const matV = () => [MAT_CLASSIC, MATV, MAT_ALIGN, MAT_RELIEF][S.fx.glyphes || 0] || MAT_CLASSIC;
 let noOutline = false;   // flammes et panaches : pas de contour
 
@@ -899,7 +902,7 @@ function plumeMesh(r, len) {
 const rgb01 = s => s.split(',').map(v => v / 255);
 // panaches en glyphes animés (matériau ASCII) : réacteurs du vaisseau et des pirates
 function drawPlumes(withShip) {
-  if (!matRender()) return;
+  if (!fx3D()) return;
   gl.depthMask(false); noOutline = true;
   const one = (pos, ry, r, len, col, k) => { gl.uniform1f(u3.FH, len); gl.uniform1f(u3.FR, r); gl.uniform1f(u3.Fire, 3.5 + k); draw(plumeMesh(r, Math.ceil(len / 8) * 8), pos[0], pos[1], pos[2], ry, col); };
   if (withShip) { const eng = workers('engine'); for (const e of T().engines) one(sw(e.p), shipYaw, e.r * 1.3, 34 + eng * 8 + Math.sin(t * 9) * 3, rgb01(e.col), 0.3 + eng * 0.15); }
@@ -1809,7 +1812,7 @@ function drawFx() {
 function drawShipFx() {
   drawSceneFx();
   const eng = workers('engine');
-  if (!matRender()) for (const e of T().engines) {   // matériau ASCII : panaches en glyphes (drawPlumes)
+  if (!fx3D()) for (const e of T().engines) {   // matériau ASCII : panaches en glyphes (drawPlumes)
     const p0 = sw(e.p), len = 18 + Math.random() * 8 + eng * 5;
     const a = project(p0), b = project(add(p0, rotY([-len, 0, 0])));
     for (let k = 3; k >= 1; k--) {
@@ -1828,14 +1831,13 @@ function drawShipFx() {
   // incendies et brèches
   T().slots.forEach((s, i) => {
     const p = project(add(slotW(i), [0, 2, 0]));
-    if (S.fire[i] > 0 && !matRender()) for (let k = 0; k < 3; k++) glowAt(p[0] + (Math.random() - 0.5) * 14, p[1] + (Math.random() - 0.5) * 8, (6 + 14 * S.fire[i]) * zoom, '255,110,30', 0.5 + Math.random() * 0.3);
+    if (S.fire[i] > 0 && !fx3D()) for (let k = 0; k < 3; k++) glowAt(p[0] + (Math.random() - 0.5) * 14, p[1] + (Math.random() - 0.5) * 8, (6 + 14 * S.fire[i]) * zoom, '255,110,30', 0.5 + Math.random() * 0.3);
     if (S.breach[i] > 0) glowAt(p[0], p[1], 9 * zoom, '160,220,255', 0.4 + Math.random() * 0.3);
   });
   if (target && workers('mining') > 0 && Math.random() > 0.1) {
     const a = project(miningW()), b = project([target.x, target.y, target.z]);
-    f2.strokeStyle = 'rgba(255,170,50,.45)'; f2.lineWidth = 6; f2.beginPath(); f2.moveTo(a[0], a[1]); f2.lineTo(b[0], b[1]); f2.stroke();
-    f2.strokeStyle = 'rgba(255,225,120,.9)'; f2.lineWidth = 3; f2.stroke();
-    f2.strokeStyle = '#fffbe8'; f2.lineWidth = 1.5; f2.stroke(); glowAt(b[0], b[1], 8, '255,200,90', 0.8);
+    f2.strokeStyle = 'rgba(255,200,80,.35)'; f2.lineWidth = 5; f2.beginPath(); f2.moveTo(a[0], a[1]); f2.lineTo(b[0], b[1]); f2.stroke();
+    f2.strokeStyle = '#fff2b0'; f2.lineWidth = 1.4; f2.stroke(); glowAt(b[0], b[1], 8, '255,200,90', 0.8);
   }
   // repères au bord de la vue : ce qui approche hors champ
   for (const e of enemies) edgeMark([e.x, e.y, e.z], ETYPE[e.type || 'chasseur'].glow, e.type === 'amiral' ? 9 : e.type === 'drone' ? 4 : ETYPE[e.type].heavy || e.type === 'porte' ? 8 : 6);
@@ -1844,14 +1846,13 @@ function drawShipFx() {
 }
 // effets des objets libres : tirs, lueurs des pirates, épave, particules
 function drawFreeFx() {
-  if (!matRender()) for (const b of bullets) {   // matériau ASCII : tirs en glyphes (drawPlumes)
+  if (!fx3D()) for (const b of bullets) {   // matériau ASCII : tirs en glyphes (drawPlumes)
     const a = project([b.x, b.y, b.z]), c = project([b.x - b.vx * 0.03, b.y - b.vy * 0.03, b.z - b.vz * 0.03]);
-    f2.strokeStyle = b.f ? '#5cf' : b.heavy ? '#f3b' : '#f53'; f2.lineWidth = b.heavy ? 5 : 3.2; f2.beginPath(); f2.moveTo(a[0], a[1]); f2.lineTo(c[0], c[1]); f2.stroke();
-    f2.strokeStyle = b.f ? '#efffff' : '#fff6d8'; f2.lineWidth = b.heavy ? 2 : 1.3; f2.stroke();   // cœur jaune-blanc
+    f2.strokeStyle = b.f ? '#7ef' : b.heavy ? '#f4c' : '#f65'; f2.lineWidth = b.heavy ? 3.5 : 2; f2.beginPath(); f2.moveTo(a[0], a[1]); f2.lineTo(c[0], c[1]); f2.stroke();
   }
   for (const e of enemies) {
     const big = e.type === 'amiral', r = big ? 23 : ETYPE[e.type].eng ?? 11, a = project(add([e.x, e.y, e.z], [r * Math.cos(e.ry), 0, -r * Math.sin(e.ry)]));
-    if (!matRender()) glowAt(a[0], a[1], big ? 14 : 7, ETYPE[e.type || 'chasseur'].glow, 0.7);
+    if (!fx3D()) glowAt(a[0], a[1], big ? 14 : 7, ETYPE[e.type || 'chasseur'].glow, 0.7);
     if (big && e.max) {   // jauge de vie de l'amiral
       const c = project([e.x, e.y + 14, e.z]), w = 46, k = Math.max(0, e.hp / e.max);
       f2.fillStyle = 'rgba(255,60,40,.25)'; f2.fillRect(c[0] - w / 2, c[1] - 26, w, 4);
@@ -1921,7 +1922,7 @@ function draw3D() {
   }
   gl.disable(gl.STENCIL_TEST); gl.depthMask(true); gl.enable(gl.DEPTH_TEST);
   // flammes en volume (matériau ASCII) : elles sortent des salles en feu, sans masquer ce qui est derrière
-  if (matRender() && S.fire.some(f => f > 0)) {
+  if (fx3D() && S.fire.some(f => f > 0)) {
     gl.depthMask(false); noOutline = true; gl.uniform1f(u3.FH, R.h * 3.4);
     tr.slots.forEach((s, i) => { if (S.fire[i] > 0) { const p = slotW(i); gl.uniform1f(u3.Fire, 1.5 + Math.min(1, S.fire[i])); draw(flameMesh(R), p[0], p[1] - R.h, p[2], shipYaw); } });
     gl.uniform1f(u3.Fire, 0); gl.depthMask(true); noOutline = false;
