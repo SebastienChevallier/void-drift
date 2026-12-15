@@ -1193,6 +1193,8 @@ const TRAITS = {
   infatigable: { n: 'Infatigable',    d: 'se fatigue moitié moins' },
   apprenti:    { n: 'Apprenti',       d: 'apprend 60 % plus vite' },
   jovial:      { n: 'Jovial',         d: 'remonte le moral de tout l\'équipage' },
+  geek:        { n: 'Geek',           d: '+50 % à l\'atelier et au raffinage' },
+  chanceux:    { n: 'Chanceux',       d: 'épaves fouillées +30 % (pour tout le vaisseau)' },
 };
 const SKILLN = { bridge: 'Pilotage', mining: 'Minage', guns: 'Armes', engine: 'Machines', med: 'Médecine', shield: 'Boucliers', galley: 'Culture', refinery: 'Raffinage', workshop: 'Mécanique', repair: 'Réparation' };
 const RESI = { ore: '⛏', scrap: '⚙', fuel: '▲', food: '♣', parts: '⚒' };
@@ -1225,10 +1227,15 @@ const NODES = {
   reliques:  { n: 'Champ de reliques',  d: 'épaves anciennes : reliques fréquentes' },
   tempete:   { n: 'Tempête solaire',    d: 'production +50 %, boucliers coupés, pirates rares' },
   station:   { n: 'Station abandonnée', d: 'butin à l\'arrivée, pirates squatteurs' },
+  restaurant: { n: 'Restaurant au bout du Vide', d: 'festin à l\'arrivée, aucune attaque' },
+  vertrou:   { n: 'Trou de ver',       d: 'saute un secteur de plus (sauf s\'il est gardé par un amiral)' },
 };
+// lieux sans attaque pirate
+const peaceful = () => S.node === 'marchand' || S.node === 'restaurant';
 function genChoices() {
   const pool = ['calme', 'riche', 'riche', 'cimetiere', 'pirate', 'nebuleuse', 'marchand', 'signal', 'signal', 'geante', 'geante', 'trounoir', 'tempete', 'station'];
   if (S.sector >= 3) pool.push('reliques');
+  pool.push('restaurant'); if (S.sector >= 4) pool.push('vertrou');
   const out = [];
   while (out.length < 3) {
     const ty = pool[Math.random() * pool.length | 0];
@@ -1339,6 +1346,10 @@ const RELICS = {
   canard:    { n: 'Canard en caoutchouc',    d: 'réparations ×1,5 (on lui explique la panne, la panne se résout)' },
   de20:      { n: 'Dé à vingt faces',        d: '5 % des tirs font un coup critique ×5' },
   disque:    { n: 'Disque d\'or',             d: 'récompenses des contrats +25 %' },
+  anneau:    { n: 'Anneau unique',           d: 'dégâts +30 %, mais moral −10 (il murmure)' },
+  tournevis: { n: 'Tournevis sonique',       d: 'atelier ×1,5' },
+  chat:      { n: 'Chat de bord',            d: 'butin des épaves +30 % (il trouve toujours quelque chose)' },
+  cube:      { n: 'Cube de compagnie',       d: 'dégâts à la coque −10 %' },
 };
 // donne une relique précise (événements) ; en double : revendue
 function grantRelicK(k, why) {
@@ -1379,6 +1390,12 @@ const ACH = [
   { id: 'cheat', n: 'Aucun scénario sans issue', d: 'reprogrammer la simulation impossible', v: () => LIFE('cheat'), g: 1, h: 1 },
   { id: 'rick', n: 'Jamais abandonné', d: 'décoder un signal de détresse… très années 80', v: () => LIFE('rick'), g: 1, h: 1 },
   { id: 'cake', n: 'Le gâteau', d: 'découvrir la vérité sur le gâteau', v: () => LIFE('cake'), g: 1, h: 1 },
+  { id: 'ev25', n: 'Conteur', d: 'vivre 25 événements', v: () => LIFE('events'), g: 25 },
+  { id: 'ev100', n: 'Mille et une nuits', d: 'vivre 100 événements', v: () => LIFE('events'), g: 100 },
+  { id: 'reboot', n: 'Éteindre et rallumer', d: 'appliquer la plus vieille solution informatique', v: () => LIFE('reboot'), g: 1, h: 1 },
+  { id: 'redpill', n: 'Le terrier du lapin', d: 'prendre la pilule rouge', v: () => LIFE('redpill'), g: 1, h: 1 },
+  { id: 'dragon', n: 'Cambrioleur', d: 'voler l\'or d\'un dragon sans le réveiller', v: () => LIFE('dragon'), g: 1, h: 1 },
+  { id: 'resist', n: 'La résistance n\'est pas futile', d: 'refuser l\'assimilation', v: () => LIFE('resist'), g: 1, h: 1 },
 ];
 const achN = () => Object.keys(S.ach || {}).length;
 function checkAch() {
@@ -1451,6 +1468,7 @@ function eff(cr, k) {
   if (cr.trait === 'tireur' && k === 'guns') e *= 1.5;
   if (cr.trait === 'ingenieux' && k === 'repair') e *= 2;
   if (k === 'repair') e *= RV('canard', 1.5);
+  if (cr.trait === 'geek' && (k === 'workshop' || k === 'refinery')) e *= 1.5;
   if (cr.fat > 90) e *= 0.5;
   e *= 0.5 + 0.5 * cr.mor / 100;
   if (cr.hp < 30) e *= 0.6;
@@ -1528,12 +1546,13 @@ function genScene(seed, node) {
   const planet = (k, type, r, x, y) => ({ id: id(k), type, r, x, y, hue: R(0, 360), tilt: R(-0.5, 0.5), spin: R(0, TAU), ring: type === 'gas' && rng() < 0.6, bands: R(5, 11), sea: R(0.42, 0.58), name: starName(rng) });
   // astre principal, selon le type de lieu
   const heroType = { geante: 'gas', trounoir: 'blackhole', riche: pick(['rock', 'lava']), cimetiere: pick(['lava', 'rock', 'moon']), marchand: 'ocean',
-    nebuleuse: 'pulsar', signal: pick(['pulsar', 'galaxy', 'ice']), reliques: 'moon', tempete: 'lava', station: pick(['ice', 'moon']), pirate: pick(['lava', 'rock']), calme: pick(['gas', 'rock', 'ocean', 'ice']) }[node] || 'rock';
+    nebuleuse: 'pulsar', signal: pick(['pulsar', 'galaxy', 'ice']), reliques: 'moon', tempete: 'lava', station: pick(['ice', 'moon']), restaurant: 'sun', vertrou: 'galaxy', pirate: pick(['lava', 'rock']), calme: pick(['gas', 'rock', 'ocean', 'ice']) }[node] || 'rock';
   const hx = camX + VW * R(0.74, 0.9), hy = camY + VH * R(0.12, 0.3);
   let hero;
   if (heroType === 'blackhole') hero = { id: id('h'), type: 'blackhole', r: R(28, 38), x: camX + VW * R(0.12, 0.25), y: camY + VH * R(0.18, 0.3), tilt: R(-0.25, 0.25), name: starName(rng) };
   else if (heroType === 'pulsar') hero = { id: id('h'), type: 'pulsar', r: 10, x: hx, y: hy, spd: R(1.2, 2.6), name: starName(rng) };
   else if (heroType === 'galaxy') hero = { id: id('h'), type: 'galaxy', r: R(70, 110), x: hx, y: hy, tilt: R(0, TAU), arms: 2 + (rng() * 2 | 0), name: starName(rng) };
+  else if (heroType === 'sun') hero = { id: id('h'), type: 'sun', r: R(34, 46), x: hx, y: hy, hue: R(20, 50), name: starName(rng) };
   else hero = planet('h', heroType, heroType === 'gas' ? Math.min(R(110, 170), VH * 0.62) : heroType === 'moon' ? R(40, 60) : Math.min(R(70, 120), VH * 0.5), hx, hy);
   bodies.push(hero);
   if (heroType !== 'blackhole' && heroType !== 'pulsar' && heroType !== 'galaxy' && rng() < 0.6) {    // une lune près de l'astre principal
@@ -2045,7 +2064,7 @@ function pickEnemy() {
   return s >= 3 && r2 < 0.22 ? 'abordeur' : s >= 2 && r2 < 0.5 ? 'canonniere' : 'chasseur';
 }
 // un vaisseau amiral garde chaque secteur multiple de BAL.bossEvery, jusqu'à ce qu'il soit abattu
-const bossSector = () => S.sector % BAL.bossEvery === 0 && (S.bossDone || 0) < S.sector && S.node !== 'marchand';
+const bossSector = () => S.sector % BAL.bossEvery === 0 && (S.bossDone || 0) < S.sector && !peaceful();
 function burst(p, col, n, sp = 40) {
   for (let k = 0; k < n; k++) { const v = nrm([Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5]), s = Math.random() * sp / zoom; parts.push({ x: p[0], y: p[1], z: p[2], vx: v[0] * s, vy: v[1] * s, vz: v[2] * s, l: 1, c: col }); }
   if (parts.length > 500) parts.splice(0, parts.length - 500);
@@ -2133,7 +2152,7 @@ function hitShip(b) {
   if (S.shield >= 1) { S.shield -= 1; shieldHit = 0.5; burst(p, '120,200,255', 8, 40); shakeWin(1.5, 0.12); return; }
   if (Math.random() < Math.min(0.45, workers('bridge') * 0.12)) { burst(p, '120,200,255', 5); return; }   // esquive du pilote
   const k = b.heavy ? 1.8 : 1, si = b.si;
-  S.hull -= (3 + S.sector * 1.5) * k * armorMul() / Math.sqrt(vMul()); shake = 0.3; glitch = Math.max(glitch, 0.15);
+  S.hull -= (3 + S.sector * 1.5) * k * armorMul() * RV('cube', 0.9) / Math.sqrt(vMul()); shake = 0.3; glitch = Math.max(glitch, 0.15);
   shakeWin(b.heavy ? 7 : 3, b.heavy ? 0.35 : 0.18);
   burst(p, '255,180,60', 14);
   if (si != null && si < S.rh.length) {
@@ -2236,7 +2255,7 @@ const EVENTS = [
     { l: 'Reprogrammer la simulation', go: () => { life('cheat'); S.cheer = Math.min(30, S.cheer + 15); S.crew.forEach(cr => cr.xp.bridge = (cr.xp.bridge || 0) + 30); return 'Victoire éclatante. Le jury hésite entre blâme et médaille pour originalité.'; } } ] },
   { id: 'gateau', t: 'Centre d\'essais automatisé', d: () => 'Une voix synthétique, très polie, vous invite à passer quelques tests. « Il y aura du gâteau. »', ch: [
     { l: 'Faire les tests', go: () => { life('cake'); const s = 20 * S.sector; S.scrap += s; S.parts += 2; S.crew.forEach(cr => cr.fat = Math.min(100, cr.fat + 25)); return `Portails, cubes, tourelles… +${s}⚙ +2⚒. Le gâteau était un mensonge.`; } },
-    { l: 'Voler un cube de compagnie', go: () => { S.cheer = Math.min(30, S.cheer + 8); return 'Il a un petit cœur dessiné dessus. L\'équipage refuse de s\'en séparer.'; } } ] },
+    { l: 'Voler un cube de compagnie', go: () => grantRelicK('cube', 'Il a un petit cœur dessiné dessus, l\'équipage refuse de s\'en séparer') } ] },
   { id: 'ronrons', t: 'Boules de poils', d: () => 'Un marchand vend des petites boules de fourrure qui ronronnent. « Elles ne se reproduisent presque pas. »', ch: [
     { l: 'En adopter une (10⚙)', ok: () => S.scrap >= 10, go: () => { S.scrap -= 10; S.cheer = Math.min(30, S.cheer + 25); const f = Math.min(S.food, 15 + 5 * S.sector); S.food -= f; return `Elles sont maintenant trente. Le moral explose… et les rations aussi : −${fmtN(f)}♣.`; } },
     { l: 'Décliner poliment', go: () => 'Sage décision. Le cargo du marchand croule sous la fourrure.' } ] },
@@ -2258,6 +2277,48 @@ const EVENTS = [
     { l: 'Recruter un pilote', go: () => {
       if (S.crew.length >= crewCap()) return 'Le pilote vante son cargo « le plus rapide de la galaxie », mais vous n\'avez plus de couchette.';
       const cr = newCrew(-1); cr.xp.bridge = 250; placeCrew(cr); S.crew.push(cr); return `${cr.name} rejoint l'équipage. Il prétend avoir fait le raid en moins de douze parsecs.`; } } ] },
+  { id: 'oeufs', t: 'Œufs dans la soute', d: () => 'Des œufs coriaces, tièdes, couverts de mucus, sont apparus dans la soute. L\'un d\'eux palpite.', ch: [
+    { l: 'Les incinérer', go: () => { const i = Math.random() * S.rooms.length | 0; S.fire[i] = Math.max(S.fire[i], 0.25); return `Brûlés jusqu'au dernier. Le lance-flammes a un peu débordé sur ${rname(i)}.`; } },
+    { l: 'Les étudier (infirmerie active)', ok: () => workers('med') > 0, go: () => { S.parts += 4; S.crew.forEach(cr => cr.xp.med = (cr.xp.med || 0) + 50); return 'Sous verre, à distance. L\'acide de leur coque dissout la ferraille en pièces : +4⚒, et tout le monde apprend la xénobiologie.'; } },
+    { l: 'Faire comme si de rien n\'était', go: () => { const cr = anyCrew(); cr.hp -= 45; return `Une nuit, quelque chose sort d'un conduit d'aération et s'en prend à ${cr.name}. Gravement blessé(e), mais vivant(e).`; } } ] },
+  { id: 'ecranbleu', t: 'Écran bleu', d: () => 'Tous les écrans de bord virent au bleu. Un visage triste en ASCII, et un code d\'erreur.', ch: [
+    { l: 'Éteindre et rallumer', go: () => { life('reboot'); S.shield = 0; S.cheer = Math.min(30, S.cheer + 5); return 'Boucliers à zéro le temps de redémarrer… puis tout remarche. Personne ne sait pourquoi, tout le monde est soulagé.'; } },
+    { l: 'Lire le code d\'erreur', go: () => { S.crew.forEach(cr => cr.xp.workshop = (cr.xp.workshop || 0) + 60); S.crew.forEach(cr => cr.fat = Math.min(100, cr.fat + 20)); return 'Trois heures de forums plus tard : un pilote mal signé. L\'équipage progresse en mécanique, épuisé.'; } } ] },
+  { id: 'majforcee', t: 'Mise à jour obligatoire', d: () => '« Le système de navigation doit redémarrer pour installer 1 sur 147 mises à jour. Ne pas éteindre le vaisseau. »', ch: [
+    { l: 'Installer maintenant', go: () => { const ks = Object.keys(TECH), k = ks[Math.random() * ks.length | 0]; S.tech[k] = tl(k) + 1; S.crew.forEach(cr => cr.fat = Math.min(100, cr.fat + 15)); return `Après une éternité à 99 % : ${TECH[k].n} passe au niveau ${S.tech[k]} (gratuitement).`; } },
+    { l: 'Reporter', go: () => { S.evForce = 'majforcee'; S.evT = Math.min(S.evT, 60); return 'La mise à jour reviendra. Elle revient toujours.'; } } ] },
+  { id: 'schrodinger', t: 'Boîte scellée', d: () => 'Une boîte dérive, étiquetée « CHAT — VIVANT ET/OU MORT — NE PAS OUVRIR ». Elle contient peut-être un flacon de poison.', ch: [
+    { l: 'L\'ouvrir', go: () => Math.random() < 0.5 ? grantRelicK('chat', 'Vivant, et vexé qu\'on ait douté') : 'Vide. Ou plutôt : vous avez regardé, donc maintenant elle est vide.' },
+    { l: 'Ne surtout pas l\'ouvrir', go: () => { S.cheer = Math.min(30, S.cheer + 6); return 'La boîte trône au mess. Les paris vont bon train.'; } } ] },
+  { id: 'jdr', t: 'Soirée jeu de rôle', d: () => `${S.evName} sort des dés, des fiches et un écran de maître du jeu. « Vous êtes dans une taverne… »`, ch: [
+    { l: 'Jouer toute la nuit (−10♣)', ok: () => S.food >= 10, go: () => { S.food -= 10; S.cheer = Math.min(30, S.cheer + 18); S.crew.forEach(cr => { const k = Object.keys(SKILLN)[Math.random() * 10 | 0]; cr.xp[k] = (cr.xp[k] || 0) + 50; cr.fat = Math.min(100, cr.fat + 15); }); return 'Le barde a séduit le dragon, le voleur a volé le groupe. Inoubliable : moral et expérience en hausse.'; } },
+    { l: 'Pas ce soir', go: () => 'Les fiches retournent dans la boîte, avec un soupir.' } ] },
+  { id: 'trombone', t: 'Assistant envahissant', d: () => 'Un trombone animé apparaît sur la console : « Il semblerait que vous essayiez de piloter un vaisseau. Voulez-vous de l\'aide ? »', ch: [
+    { l: 'Accepter son aide', go: () => { S.fuel += 3; S.crew.forEach(cr => cr.xp.bridge = (cr.xp.bridge || 0) + 30); return 'Contre toute attente, il connaît un raccourci : +3▲ économisés, et quelques astuces de pilotage.'; } },
+    { l: 'Fermer (×)', go: () => { S.grief += 2; return 'Il clignote, vexé, puis disparaît. Pour l\'instant.'; } } ] },
+  { id: 'beurre', t: 'Petit robot existentiel', d: () => 'Un petit robot à roulettes, trouvé dans une épave, demande : « Quel est mon but ? »', ch: [
+    { l: '« Tu passes le beurre. »', go: () => { S.cheer = Math.min(30, S.cheer + 10); return '« … Oh mon dieu. » Il s\'exécute à chaque repas. L\'équipage adore.'; } },
+    { l: 'Le recycler', go: () => { S.parts += 2; S.grief += 3; return '+2⚒. Personne n\'ose en parler au mess.'; } } ] },
+  { id: 'dragon', t: 'Dragon endormi', d: () => 'Dans un astéroïde creux, un dragon dort sur une montagne d\'or. Un anneau brille au sommet du tas.', ch: [
+    { l: 'Voler un peu d\'or', go: () => {
+      if (Math.random() < 0.6) { life('dragon'); const s = Math.round(80 * S.sector * vMul()); S.scrap += s; return `Sur la pointe des pieds… +${s}⚙. Il n'a rien senti.`; }
+      const s = Math.round(30 * S.sector * vMul()); S.scrap += s; S.hull -= 20; for (let k = 0; k < 2; k++) { const i = Math.random() * S.rooms.length | 0; S.fire[i] = Math.max(S.fire[i], 0.35); }
+      return `Il ouvre un œil. Fuite sous les flammes : +${s}⚙, coque −20 et deux salles en feu.`; } },
+    { l: 'Prendre l\'anneau', go: () => grantRelicK('anneau', 'Il est lourd, et il murmure') },
+    { l: 'Le laisser dormir', go: () => 'Ne jamais réveiller un dragon qui dort. Sage.' } ] },
+  { id: 'cube', t: 'Cube géant', d: () => 'Un cube colossal, hérissé de tuyaux, se place en travers de votre route. « Vous serez assimilés. »', ch: [
+    { l: 'Résister', go: () => { life('resist'); spawnWave(); spawnWave(); return 'Il lâche ses drones. Double vague en approche !'; } },
+    { l: 'Fuir (−3▲)', ok: () => S.fuel >= 3, go: () => { S.fuel -= 3; return 'Plein gaz. Le cube ne vous suit pas : vous n\'étiez pas assez intéressants.'; } },
+    { l: 'Se laisser assimiler (un peu)', go: () => { S.parts += 6; S.crew.forEach(cr => cr.mor = Math.max(0, cr.mor - 25)); return 'On vous greffe quelques implants : +6⚒, mais l\'équipage parle à l\'unisson. Moral −25.'; } } ] },
+  { id: 'echarpe', t: 'Voyageur à longue écharpe', d: () => 'Un voyageur excentrique, avec une écharpe interminable, propose de « jeter un œil » à vos machines.', ch: [
+    { l: 'Le laisser réparer', go: () => { S.rh = S.rh.map(() => 100); S.fire = S.fire.map(() => 0); S.breach = S.breach.map(() => 0); return Math.random() < 0.5 ? 'Salles réparées, incendies éteints. ' + grantRelicK('tournevis', 'Il a oublié son outil qui bourdonne') : 'Tout est réparé en un clin d\'œil. Il est reparti avant qu\'on dise merci.'; } },
+    { l: 'Lui offrir des bonbons', go: () => { S.cheer = Math.min(30, S.cheer + 12); return 'Il est ravi, et raconte des histoires de voyages dans le temps jusqu\'à l\'aube.'; } } ] },
+  { id: 'pilules', t: 'Le choix', d: () => 'Un homme en long manteau noir et lunettes de soleil tend deux pilules. « Après, il n\'y aura pas de retour en arrière. »', ch: [
+    { l: 'Pilule rouge', go: () => { life('redpill'); S.next = S.next.map(c => ({ ...c, type: Math.random() < 0.5 ? 'reliques' : 'riche' })); return 'Vous voyez le code derrière les étoiles : les prochains sauts mènent à des champs de reliques et des ceintures riches.'; } },
+    { l: 'Pilule bleue', go: () => { S.crew.forEach(cr => { cr.fat = 0; cr.mor = Math.min(100, cr.mor + 20); }); return 'Vous vous réveillez dans votre couchette, reposés. Quel drôle de rêve.'; } } ] },
+  { id: 'arcade', t: 'Borne d\'arcade', d: () => 'Une borne d\'arcade dérive, encore allumée. Le meilleur score, signé « AAA », date de trois siècles.', ch: [
+    { l: 'Battre le record', go: () => { S.crew.forEach(cr => cr.xp.guns = (cr.xp.guns || 0) + 60); S.cheer = Math.min(30, S.cheer + 8); return `${S.evName} explose le record. Tout le monde tire mieux depuis.`; } },
+    { l: 'La démonter', go: () => { S.parts += 3; return 'Écran, joystick, carte mère : +3⚒. Les pièces glissent encore une pièce de 1 crédit.'; } } ] },
 ];
 // messages radio d'ambiance, captés pendant les moments calmes
 const RADIO = [
@@ -2283,10 +2344,23 @@ const RADIO = [
   'Allô la Terre ? Ici le major Tom… Ah non, mauvais canal.',
   'C\'est dangereux d\'y aller seul. Prends ce laser de minage.',
   'Le mineur du secteur 3 a creusé tout droit vers le bas. On ne l\'a jamais revu.',
+  'Je suis ton père… euh, ton fournisseur de carburant. Facture jointe.',
+  'Message de la station : il y a un serpent dans ma botte. Bon, ce n\'est pas urgent.',
+  'Bip boup. Traduction : « Ce ne sont pas les droïdes que vous cherchez. »',
+  'Rappel : un sabre laser n\'est PAS un outil de minage homologué.',
+  'Hasta la vista, astéroïde.',
+  'Le réacteur du cargo voisin fait le bruit d\'un modem 56k. Quelqu\'un peut vérifier ?',
+  'Winter is coming. Pensez à vérifier le chauffage de la soute.',
+  'Le Vide n\'a pas de fin, mais ma patience si. Signé : votre pilote automatique.',
+  'Un pirate affirme avoir terminé un jeu sans mourir. Personne ne le croit.',
+  'Ici le contrôle : quelqu\'un a laissé tourner un Doom sur un grille-pain spatial.',
+  'Rappel de sécurité : les chemises rouges, les poissons dans l\'oreille et les anneaux qui murmurent sont interdits à bord.',
+  'Tout ce qui a un début a une fin. Sauf la file d\'attente du comptoir.',
+  'On cherche un développeur Unity pour porter le Vide sur console. Écrire au secteur 1.',
 ];
 let radioT = 120;
 function triggerEvent() {
-  const ev = EVENTS[Math.random() * EVENTS.length | 0];
+  const ev = (S.evForce && EVENTS.find(e => e.id === S.evForce)) || EVENTS[Math.random() * EVENTS.length | 0]; S.evForce = null;
   S.event = ev.id; S.evName = S.crew.length ? anyCrew().name : 'Quelqu\'un';
   log(`Événement : ${ev.t}. Réponds dans NAV ou dans le plan.`); glitch = Math.max(glitch, 0.2);
 }
@@ -2326,7 +2400,7 @@ function offline(sec, why = 'Pendant ton absence') {
   S.hull = Math.max(S.hull, Math.min(hullMax() * droneCap(), S.hull + BAL.droneRepair * (1 + 0.5 * tl('drones')) * sec));
   S.ore += g.ore; prog('mine', Math.floor(g.ore)); prog('wreck', Math.floor(wrecks)); life('ore', g.ore); life('wrecks', Math.floor(wrecks));
   const ro = Math.min(S.ore, P('refinery') * 0.5 * sec); S.ore -= ro; g.fuel = ro * 0.2;
-  const ws = Math.min(S.scrap, P('workshop') * 0.4 * sec); S.scrap -= ws; g.parts = ws * 0.12;
+  const ws = Math.min(S.scrap, P('workshop') * 0.4 * RV('tournevis', 1.5) * sec); S.scrap -= ws; g.parts = ws * 0.12;
   const fo = Math.min(S.ore / BAL.foundryOre, tl('fonderie') * BAL.foundry * 0.6 * sec); S.ore -= fo * BAL.foundryOre; g.parts += fo; g.ore -= fo * BAL.foundryOre;
   if (S.node === 'geante') g.fuel += 0.02 * 0.6 * sec;
   S.food = Math.max(0, S.food + g.food); S.fuel += g.fuel; S.parts += g.parts;
@@ -2379,8 +2453,8 @@ function autopilot(dt) {
   // destination : la plus sûre, selon les besoins du moment
   const need = { fuel: S.fuel < 8, food: S.food < 20 };
   const score = c => {
-    const t = c.type; let v = { calme: 3, riche: 4, cimetiere: 4, geante: 3, marchand: 2, signal: 1, trounoir: 2, nebuleuse: 1, pirate: 0, reliques: 4, tempete: 3, station: 2 }[t] ?? 1;
-    if (need.fuel && t === 'geante') v += 4; if (need.food && t === 'marchand') v += 4;
+    const t = c.type; let v = { calme: 3, riche: 4, cimetiere: 4, geante: 3, marchand: 2, signal: 1, trounoir: 2, nebuleuse: 1, pirate: 0, reliques: 4, tempete: 3, station: 2, restaurant: 3, vertrou: 3 }[t] ?? 1;
+    if (need.fuel && t === 'geante') v += 4; if (need.food && (t === 'marchand' || t === 'restaurant')) v += 4;
     if (S.fuel - jumpCost(c) < 2 && t !== 'geante') v -= 3;
     return v;
   };
@@ -2462,7 +2536,7 @@ function update(dt) {
     }
     cr.fat = Math.max(0, Math.min(100, cr.fat));
     if (cr.in >= 0) cr.hp -= (S.fire[cr.in] * 3 + (S.breach[cr.in] > 0 ? 1.5 : 0)) * dt;
-    const goal = 60 + (hasQ ? 10 : 0) + (S.food > 0 ? 0 : -35) + (cr.fat > 80 ? -15 : 0) + (cr.hp < 40 ? -10 : 0) + S.cheer - S.grief + jov * 10 + RV('medaillon', 10, 0);
+    const goal = 60 + (hasQ ? 10 : 0) + (S.food > 0 ? 0 : -35) + (cr.fat > 80 ? -15 : 0) + (cr.hp < 40 ? -10 : 0) + S.cheer - S.grief + jov * 10 + RV('medaillon', 10, 0) - RV('anneau', 10, 0);
     cr.mor += (Math.max(0, Math.min(100, goal)) - cr.mor) * Math.min(1, 0.04 * dt);
   }
 
@@ -2480,7 +2554,7 @@ function update(dt) {
   S.food += (workers('galley') * 0.12 * (1 + 0.2 * tl('culture')) * prodMul() * RV('graine', 1.4) - eat) * dt;
   if (S.food <= 0) { S.food = 0; S.crew.forEach(cr => { if (cr.hp > hpMax(cr) * BAL.starveFloor) cr.hp -= 0.3 * dt; }); if (Math.random() < dt * 0.05) log('Plus de rations ! L\'équipage a faim.'); }
   const ro = Math.min(S.ore, workers('refinery') * 0.5 * prodMul() * dt); S.ore -= ro; S.fuel += ro * 0.2;
-  const ws = Math.min(S.scrap, workers('workshop') * 0.4 * prodMul() * dt); S.scrap -= ws; S.parts += ws * 0.12;
+  const ws = Math.min(S.scrap, workers('workshop') * 0.4 * RV('tournevis', 1.5) * prodMul() * dt); S.scrap -= ws; S.parts += ws * 0.12;
   const fo = tl('fonderie') * BAL.foundry * prodMul() * RV('fourneau', 2) * dt; if (fo && S.ore >= fo * BAL.foundryOre) { S.ore -= fo * BAL.foundryOre; S.parts += fo; }
   const shp = workers('shield');
   S.smax = S.node === 'nebuleuse' || S.node === 'tempete' ? 0 : Math.floor(shp * 1.5);
@@ -2554,7 +2628,7 @@ function update(dt) {
   }
 
   // ----- pirates -----
-  if (!enemies.length && S.node !== 'marchand') {
+  if (!enemies.length && !peaceful()) {
     S.waveT -= dt * (S.node === 'pirate' ? 1.6 : S.node === 'nebuleuse' || S.node === 'trounoir' || S.node === 'tempete' ? 0.6 : 1);
     if (S.waveT <= 0) { spawnWave(); S.waveT = BAL.waveGap[0] + Math.random() * (BAL.waveGap[1] - BAL.waveGap[0]); }
   }
@@ -2612,7 +2686,7 @@ function update(dt) {
         const E = ETYPE[e.type]; b.dead = true;
         if (E.dodge && Math.random() < E.dodge) { burst([b.x, b.y, b.z], '160,170,190', 3); break; }   // esquive
         const crit = hasR('de20') && Math.random() < 0.05 ? 5 : 1; if (crit > 1) burst([b.x, b.y, b.z], '255,240,120', 14, 60);
-        e.hp -= b.dmg * crit * vMul() * RV('canon', 1.2) * (E.armor || 1); e.flash = 0.1; burst([b.x, b.y, b.z], E.armor ? '200,200,255' : '90,230,255', 6); break;
+        e.hp -= b.dmg * crit * vMul() * RV('canon', 1.2) * RV('anneau', 1.3) * (E.armor || 1); e.flash = 0.1; burst([b.x, b.y, b.z], E.armor ? '200,200,255' : '90,230,255', 6); break;
       }
       if (b.life < -2) b.dead = true;
     } else if (b.life <= 0) { b.dead = true; hitShip(b); }
@@ -2663,7 +2737,8 @@ function update(dt) {
 }
 
 function lootWreck(auto) {
-  const s = Math.round((10 * S.sector + (Math.random() * 10 | 0)) * vMul()), fd = 6 + (Math.random() * 8 | 0); S.scrap += s; S.food += fd;
+  const luck = (S.crew.some(cr => cr.trait === 'chanceux') ? 1.3 : 1) * RV('chat', 1.3);
+  const s = Math.round((10 * S.sector + (Math.random() * 10 | 0)) * vMul() * luck), fd = Math.round((6 + (Math.random() * 8 | 0)) * luck); S.scrap += s; S.food += fd;
   let m = `Épave fouillée${auto ? ' par les mineurs' : ''} : +${s}⚙ +${fd}♣`;
   if (Math.random() < 0.4) { S.fuel += 2; m += ' +2▲'; }
   if (Math.random() < 0.3) { S.parts += 1; m += ' +1⚒'; }
@@ -2851,13 +2926,22 @@ function actionCore(a, d) {
         const sc = Math.round(30 * S.sector * vMul()), pa = 2 + Math.floor(S.sector / 2); S.scrap += sc; S.parts += pa; S.waveT = 6;
         log(`Station abandonnée : +${sc}⚙ +${pa}⚒ récupérés… des pirates squattent les lieux !`);
       }
+      if (c.type === 'restaurant') {
+        const f = 40 + 10 * S.sector; S.food += f; S.cheer = Math.min(30, S.cheer + 15);
+        log(`Restaurant au bout du Vide : le plat du jour vous regarde et vous recommande le dessert. +${f}♣, moral en hausse.`);
+      }
+      if (c.type === 'vertrou') {
+        // jamais par-dessus un amiral : ni celui du secteur d'arrivée, ni celui du suivant
+        let ok = false; if (!bossSector()) { S.sector++; ok = !bossSector(); if (!ok) S.sector--; }
+        if (ok) { prog('jump'); log(`Le trou de ver vous recrache un secteur plus loin : secteur ${S.sector}.`); }
+      }
       if (bossSector()) { S.waveT = Math.min(S.waveT, 30); log(`Un vaisseau amiral pirate garde le secteur ${S.sector}. Préparez-vous !`); }
     }
   }
   if (a === 'trade') { const tr = TRADES[d.k]; if (tr && S.node === 'marchand' && canPay(tr.c)) { pay(tr.c); tr.g(); } }
   if (a === 'ev') {
     const ev = EVENTS.find(e => e.id === S.event), c = ev && ev.ch[+d.k];
-    if (c && (!c.ok || c.ok())) { S.event = null; log(c.go()); }
+    if (c && (!c.ok || c.ok())) { S.event = null; life('events'); log(c.go()); }
   }
   if (a === 'claim') {
     const i = +d.k, c = S.contracts[i];
@@ -2907,7 +2991,7 @@ const resLine = () =>
   (S.o2 < 60 ? `<span class="o2" style="color:${S.o2 < 25 ? '#f55' : ''}">O₂${Math.round(S.o2)}%</span>` : '') +
   `<span class="hul">◈${Math.ceil(S.hull)}/${hullMax()}</span>` + (S.smax ? `<span style="color:#6cf">◎${Math.floor(S.shield)}/${S.smax}</span>` : '') +
   `<span>☺${S.crew.length}/${crewCap()}</span>` +
-  (boarders.length ? `<span style="color:#f44">⚔ ABORDAGE</span>` : enemies.some(e => e.type === 'amiral') ? `<span style="color:#f44">☠ AMIRAL</span>` : enemies.length ? `<span style="color:#f66">⚠ COMBAT</span>` : S.node === 'marchand' ? `<span class="wav">☮ comptoir</span>` : `<span class="wav">⚠${Math.ceil(S.waveT)}s</span>`) +
+  (boarders.length ? `<span style="color:#f44">⚔ ABORDAGE</span>` : enemies.some(e => e.type === 'amiral') ? `<span style="color:#f44">☠ AMIRAL</span>` : enemies.length ? `<span style="color:#f66">⚠ COMBAT</span>` : peaceful() ? `<span class="wav">☮ ${S.node === 'marchand' ? 'comptoir' : 'restaurant'}</span>` : `<span class="wav">⚠${Math.ceil(S.waveT)}s</span>`) +
   `<span class="sec">S${S.sector}</span>`;
 function crewRow(cr) {
   const w = working(cr), lbl = w ? ROOMDEF[S.rooms[cr.room]].role : 'Sans poste', col = w ? ROOMDEF[S.rooms[cr.room]].col : [140, 150, 160];
