@@ -1228,6 +1228,7 @@ const NODES = {
   tempete:   { n: 'Tempête solaire',    d: 'production +50 %, boucliers coupés, pirates rares' },
   station:   { n: 'Station abandonnée', d: 'butin à l\'arrivée, pirates squatteurs' },
   restaurant: { n: 'Restaurant au bout du Vide', d: 'festin à l\'arrivée, aucune attaque' },
+  forge:     { n: 'Monde-forge',       d: 'pièces à l\'arrivée, atelier ×2 sur place' },
   vertrou:   { n: 'Trou de ver',       d: 'saute un secteur de plus (sauf s\'il est gardé par un amiral)' },
 };
 // lieux sans attaque pirate
@@ -1235,7 +1236,7 @@ const peaceful = () => S.node === 'marchand' || S.node === 'restaurant';
 function genChoices() {
   const pool = ['calme', 'riche', 'riche', 'cimetiere', 'pirate', 'nebuleuse', 'marchand', 'signal', 'signal', 'geante', 'geante', 'trounoir', 'tempete', 'station'];
   if (S.sector >= 3) pool.push('reliques');
-  pool.push('restaurant'); if (S.sector >= 4) pool.push('vertrou');
+  pool.push('restaurant'); if (S.sector >= 4) pool.push('vertrou'); if (S.sector >= 5) pool.push('forge');
   const out = [];
   while (out.length < 3) {
     const ty = pool[Math.random() * pool.length | 0];
@@ -1350,6 +1351,8 @@ const RELICS = {
   tournevis: { n: 'Tournevis sonique',       d: 'atelier ×1,5' },
   chat:      { n: 'Chat de bord',            d: 'butin des épaves +30 % (il trouve toujours quelque chose)' },
   cube:      { n: 'Cube de compagnie',       d: 'dégâts à la coque −10 %' },
+  peinture:  { n: 'Pot de peinture rouge',   d: 'esquive +10 % (les rouges, ça va plus vite)' },
+  servocrane: { n: 'Servo-crâne',            d: 'minage +15 % (il éclaire les filons et psalmodie)' },
 };
 // donne une relique précise (événements) ; en double : revendue
 function grantRelicK(k, why) {
@@ -1395,6 +1398,9 @@ const ACH = [
   { id: 'reboot', n: 'Éteindre et rallumer', d: 'appliquer la plus vieille solution informatique', v: () => LIFE('reboot'), g: 1, h: 1 },
   { id: 'redpill', n: 'Le terrier du lapin', d: 'prendre la pilule rouge', v: () => LIFE('redpill'), g: 1, h: 1 },
   { id: 'dragon', n: 'Cambrioleur', d: 'voler l\'or d\'un dragon sans le réveiller', v: () => LIFE('dragon'), g: 1, h: 1 },
+  { id: 'waaagh', n: 'WAAAGH !', d: 'peindre le vaisseau en rouge pour qu\'il aille plus vite', v: () => LIFE('waaagh'), g: 1, h: 1 },
+  { id: 'inquisition', n: 'Pur comme le vide', d: 'passer une inspection inquisitoriale sans être purgé', v: () => LIFE('inquisition'), g: 1, h: 1 },
+  { id: 'rites', n: 'Rites d\'entretien', d: 'apaiser l\'esprit de la machine', v: () => LIFE('rites'), g: 1, h: 1 },
   { id: 'resist', n: 'La résistance n\'est pas futile', d: 'refuser l\'assimilation', v: () => LIFE('resist'), g: 1, h: 1 },
 ];
 const achN = () => Object.keys(S.ach || {}).length;
@@ -1546,7 +1552,7 @@ function genScene(seed, node) {
   const planet = (k, type, r, x, y) => ({ id: id(k), type, r, x, y, hue: R(0, 360), tilt: R(-0.5, 0.5), spin: R(0, TAU), ring: type === 'gas' && rng() < 0.6, bands: R(5, 11), sea: R(0.42, 0.58), name: starName(rng) });
   // astre principal, selon le type de lieu
   const heroType = { geante: 'gas', trounoir: 'blackhole', riche: pick(['rock', 'lava']), cimetiere: pick(['lava', 'rock', 'moon']), marchand: 'ocean',
-    nebuleuse: 'pulsar', signal: pick(['pulsar', 'galaxy', 'ice']), reliques: 'moon', tempete: 'lava', station: pick(['ice', 'moon']), restaurant: 'sun', vertrou: 'galaxy', pirate: pick(['lava', 'rock']), calme: pick(['gas', 'rock', 'ocean', 'ice']) }[node] || 'rock';
+    nebuleuse: 'pulsar', signal: pick(['pulsar', 'galaxy', 'ice']), reliques: 'moon', tempete: 'lava', station: pick(['ice', 'moon']), restaurant: 'sun', vertrou: 'galaxy', forge: 'lava', pirate: pick(['lava', 'rock']), calme: pick(['gas', 'rock', 'ocean', 'ice']) }[node] || 'rock';
   const hx = camX + VW * R(0.74, 0.9), hy = camY + VH * R(0.12, 0.3);
   let hero;
   if (heroType === 'blackhole') hero = { id: id('h'), type: 'blackhole', r: R(28, 38), x: camX + VW * R(0.12, 0.25), y: camY + VH * R(0.18, 0.3), tilt: R(-0.25, 0.25), name: starName(rng) };
@@ -2150,7 +2156,7 @@ function shipDown() {
 function hitShip(b) {
   const p = [b.x, b.y, b.z];
   if (S.shield >= 1) { S.shield -= 1; shieldHit = 0.5; burst(p, '120,200,255', 8, 40); shakeWin(1.5, 0.12); return; }
-  if (Math.random() < Math.min(0.45, workers('bridge') * 0.12)) { burst(p, '120,200,255', 5); return; }   // esquive du pilote
+  if (Math.random() < Math.min(0.45, workers('bridge') * 0.12) + RV('peinture', 0.1, 0)) { burst(p, '120,200,255', 5); return; }   // esquive du pilote
   const k = b.heavy ? 1.8 : 1, si = b.si;
   S.hull -= (3 + S.sector * 1.5) * k * armorMul() * RV('cube', 0.9) / Math.sqrt(vMul()); shake = 0.3; glitch = Math.max(glitch, 0.15);
   shakeWin(b.heavy ? 7 : 3, b.heavy ? 0.35 : 0.18);
@@ -2319,6 +2325,34 @@ const EVENTS = [
   { id: 'arcade', t: 'Borne d\'arcade', d: () => 'Une borne d\'arcade dérive, encore allumée. Le meilleur score, signé « AAA », date de trois siècles.', ch: [
     { l: 'Battre le record', go: () => { S.crew.forEach(cr => cr.xp.guns = (cr.xp.guns || 0) + 60); S.cheer = Math.min(30, S.cheer + 8); return `${S.evName} explose le record. Tout le monde tire mieux depuis.`; } },
     { l: 'La démonter', go: () => { S.parts += 3; return 'Écran, joystick, carte mère : +3⚒. Les pièces glissent encore une pièce de 1 crédit.'; } } ] },
+  // ----- grimdark : clins d'œil aux sombres futurs gothiques -----
+  { id: 'machinesprit', t: 'Esprit de la machine', d: () => 'Le réacteur refuse de redémarrer. D\'après le manuel, l\'esprit de la machine est « contrarié ».', ch: [
+    { l: 'Oindre et psalmodier (10⚙)', ok: () => S.scrap >= 10, go: () => { S.scrap -= 10; life('rites'); S.crew.forEach(cr => cr.xp.engine = (cr.xp.engine || 0) + 50); S.cheer = Math.min(30, S.cheer + 5); return 'Trois litanies, un peu d\'encens, un coup de clé à molette béni : le réacteur ronronne. Tout le monde progresse en machines.'; } },
+    { l: 'Taper dessus', go: () => { const i = Math.random() * S.rooms.length | 0; S.rh[i] = Math.max(0, S.rh[i] - 25); return `Ça repart, mais l'esprit de la machine se venge sur ${rname(i)}.`; } } ] },
+  { id: 'peinture', t: 'Épave peinte en rouge', d: () => 'Une épave de peaux-vertes, bricolée de bric et de broc, entièrement peinte en rouge. Sur la coque : « LÉ ROUJ VON PLU VITE ».', ch: [
+    { l: 'Récupérer la peinture', go: () => { life('waaagh'); return grantRelicK('peinture', 'L\'équipage repeint les ailerons. Ça va plus vite, c\'est prouvé'); } },
+    { l: 'Désosser l\'épave (plus de dakka)', go: () => { const s = Math.round(60 * S.sector * vMul()); S.scrap += s; spawnWave(); return `+${s}⚙ de ferraille… et ses propriétaires reviennent en hurlant. Vague en approche !`; } } ] },
+  { id: 'inquisiteur', t: 'Inspection inquisitoriale', d: () => 'Un vaisseau noir hérissé de crânes vous somme de vous soumettre à une inspection. « Un esprit innocent ne prouve rien. »', ch: [
+    { l: 'Se soumettre (dîme 25 %⚙)', go: () => { life('inquisition'); const d = Math.floor(S.scrap * 0.25); S.scrap -= d; S.cheer = Math.min(30, S.cheer + 5); return `Aucune hérésie détectée. Dîme prélevée : −${fmtN(d)}⚙. L'équipage respire.`; } },
+    { l: 'Dénoncer le cuisinier', go: () => { S.grief += 10; S.food = Math.max(0, S.food - 30); return 'Le cuisinier est emmené pour « interrogatoire ». La cuisine reste fermée : −30♣, et l\'ambiance est glaciale.'; } },
+    { l: 'Allumer les réacteurs', ok: () => S.fuel >= 4, go: () => { S.fuel -= 4; S.waveT = Math.min(S.waveT, 8); return 'Fuite plein gaz (−4▲). Vous êtes désormais déclarés hérétiques : des chasseurs de primes arrivent.'; } } ] },
+  { id: 'warp', t: 'Tempête dans l\'Immaterium', d: () => 'Le Vide se déchire en couleurs qui n\'existent pas. Un courant pourrait vous projeter loin… si le champ de Geller tient.', ch: [
+    { l: 'Plonger dans le courant', go: () => {
+      S.crew.forEach(cr => cr.mor = Math.max(0, cr.mor - 15)); const i = Math.random() * S.rooms.length | 0; S.fire[i] = Math.max(S.fire[i], 0.3);
+      if (!bossSector()) { S.sector++; if (bossSector()) S.sector--; else { prog('jump'); S.next = genChoices(); return `Des murmures dans les cloisons, un incendie dans ${rname(i)}… mais vous ressortez au secteur ${S.sector}.`; } }
+      return `Des murmures, un incendie dans ${rname(i)}, et le courant vous recrache au même endroit.`; } },
+    { l: 'Attendre que ça passe', go: () => 'Les couleurs s\'éteignent. Personne n\'ose parler de ce qu\'il a vu.' } ] },
+  { id: 'servocrane', t: 'Servo-crâne égaré', d: () => 'Un crâne volant, bardé d\'antennes et d\'une petite lampe, tourne autour du vaisseau en émettant des bips liturgiques.', ch: [
+    { l: 'L\'attirer avec des données', go: () => grantRelicK('servocrane', 'Il se pose sur la console du minage et n\'en bouge plus') },
+    { l: 'Le chasser', go: () => 'Il s\'éloigne en psalmodiant un code d\'erreur offusqué.' } ] },
+  { id: 'gretchin', t: 'Passager clandestin', d: () => 'Une petite créature verte, aux grandes oreilles, vit dans les conduits depuis des semaines. Elle vole des boulons et répare des trucs.', ch: [
+    { l: 'L\'embaucher comme mécano', go: () => {
+      if (S.crew.length >= crewCap()) { S.parts += 2; return 'Pas de couchette libre : elle laisse un sac de boulons volés en partant. +2⚒.'; }
+      const cr = newCrew(-1); cr.name = 'Snik'; cr.trait = 'geek'; cr.xp.workshop = 200; placeCrew(cr); S.crew.push(cr); return 'Snik (Geek) rejoint l\'équipage. Il répare tout avec des bouts de ficelle et beaucoup de conviction.'; } },
+    { l: 'La livrer à la cuisine', go: () => { S.food += 5; S.grief += 4; return 'Le cuisinier refuse. Elle s\'enfuit avec la louche. +5♣ de restes, quand même.'; } } ] },
+  { id: 'ruche', t: 'Astéroïde vivant', d: () => 'Un astéroïde couvert de chitine palpite. Des spores en sortent. Les scanners parlent d\'une « flotte-ruche » quelque part derrière.', ch: [
+    { l: 'Le brûler au laser de minage', ok: () => workers('mining') > 0, go: () => { const o = Math.round(120 * S.sector * vMul()); S.ore += o; S.crew.forEach(cr => cr.hp -= 15); return `+${o}⛏ de biomasse minéralisée. Les spores ont irrité tout l'équipage (−15 PV).`; } },
+    { l: 'Fuir avant que la ruche arrive (−3▲)', ok: () => S.fuel >= 3, go: () => { S.fuel -= 3; return 'Vous filez. Derrière vous, l\'ombre dans le Warp s\'épaissit.'; } } ] },
 ];
 // messages radio d'ambiance, captés pendant les moments calmes
 const RADIO = [
@@ -2357,6 +2391,16 @@ const RADIO = [
   'Rappel de sécurité : les chemises rouges, les poissons dans l\'oreille et les anneaux qui murmurent sont interdits à bord.',
   'Tout ce qui a un début a une fin. Sauf la file d\'attente du comptoir.',
   'On cherche un développeur Unity pour porter le Vide sur console. Écrire au secteur 1.',
+  'Dans les ténèbres du lointain futur, il n\'y a que… des factures de carburant.',
+  'Hérésie ! Quelqu\'un a mis de l\'ananas sur les rations.',
+  'Un peau-verte demande si son vaisseau irait plus vite peint en rouge. Réponse des ingénieurs : oui.',
+  'Rappel des prêtres-mécaniciens : remerciez l\'esprit de la machine avant chaque redémarrage.',
+  'Plus de dakka. C\'est tout le message.',
+  'Les servo-crânes du secteur 9 sont en grève. Ils réclament plus d\'encens.',
+  'Le doute est le premier pas vers la panne moteur.',
+  'Champ de Geller à 12 %. Ne regardez pas par les hublots.',
+  'Un commissaire demande qui a reculé. Personne n\'a reculé. Personne.',
+  'Le Trône d\'Or a encore oublié de payer la facture d\'électricité.',
 ];
 let radioT = 120;
 function triggerEvent() {
@@ -2391,7 +2435,7 @@ function offline(sec, why = 'Pendant ton absence') {
   if (!(sec >= 60)) return;
   // production estimée à 60 % : l'équipage alterne travail et repos
   const P = type => S.crew.filter(cr => working(cr) && S.rooms[cr.room] === type).reduce((s, cr) => s + eff(cr, type) * lvMul(cr.room) * roomOK(cr.room), 0) * RV('horloge', 0.9, 0.6) * prodMul();
-  const g = { ore: P('mining') * 2.2 * eLv('laser') * 0.5 * (1 + 0.15 * tl('forage')) * RV('cristal', 1.25) * sec };
+  const g = { ore: P('mining') * 2.2 * eLv('laser') * 0.5 * (1 + 0.15 * tl('forage')) * RV('cristal', 1.25) * RV('servocrane', 1.15) * sec };
   const eat = S.crew.reduce((s, cr) => s + (cr.trait === 'frugal' ? 0.5 : 1), 0) * 0.02;
   // épaves fouillées par les mineurs : environ une par minute, rendement moyen d'une fouille
   const wrecks = P('mining') > 0 ? sec / 60 : 0;
@@ -2400,7 +2444,7 @@ function offline(sec, why = 'Pendant ton absence') {
   S.hull = Math.max(S.hull, Math.min(hullMax() * droneCap(), S.hull + BAL.droneRepair * (1 + 0.5 * tl('drones')) * sec));
   S.ore += g.ore; prog('mine', Math.floor(g.ore)); prog('wreck', Math.floor(wrecks)); life('ore', g.ore); life('wrecks', Math.floor(wrecks));
   const ro = Math.min(S.ore, P('refinery') * 0.5 * sec); S.ore -= ro; g.fuel = ro * 0.2;
-  const ws = Math.min(S.scrap, P('workshop') * 0.4 * RV('tournevis', 1.5) * sec); S.scrap -= ws; g.parts = ws * 0.12;
+  const ws = Math.min(S.scrap, P('workshop') * 0.4 * RV('tournevis', 1.5) * (S.node === 'forge' ? 2 : 1) * sec); S.scrap -= ws; g.parts = ws * 0.12;
   const fo = Math.min(S.ore / BAL.foundryOre, tl('fonderie') * BAL.foundry * 0.6 * sec); S.ore -= fo * BAL.foundryOre; g.parts += fo; g.ore -= fo * BAL.foundryOre;
   if (S.node === 'geante') g.fuel += 0.02 * 0.6 * sec;
   S.food = Math.max(0, S.food + g.food); S.fuel += g.fuel; S.parts += g.parts;
@@ -2453,7 +2497,7 @@ function autopilot(dt) {
   // destination : la plus sûre, selon les besoins du moment
   const need = { fuel: S.fuel < 8, food: S.food < 20 };
   const score = c => {
-    const t = c.type; let v = { calme: 3, riche: 4, cimetiere: 4, geante: 3, marchand: 2, signal: 1, trounoir: 2, nebuleuse: 1, pirate: 0, reliques: 4, tempete: 3, station: 2, restaurant: 3, vertrou: 3 }[t] ?? 1;
+    const t = c.type; let v = { calme: 3, riche: 4, cimetiere: 4, geante: 3, marchand: 2, signal: 1, trounoir: 2, nebuleuse: 1, pirate: 0, reliques: 4, tempete: 3, station: 2, restaurant: 3, vertrou: 3, forge: 3 }[t] ?? 1;
     if (need.fuel && t === 'geante') v += 4; if (need.food && (t === 'marchand' || t === 'restaurant')) v += 4;
     if (S.fuel - jumpCost(c) < 2 && t !== 'geante') v -= 3;
     return v;
@@ -2554,7 +2598,7 @@ function update(dt) {
   S.food += (workers('galley') * 0.12 * (1 + 0.2 * tl('culture')) * prodMul() * RV('graine', 1.4) - eat) * dt;
   if (S.food <= 0) { S.food = 0; S.crew.forEach(cr => { if (cr.hp > hpMax(cr) * BAL.starveFloor) cr.hp -= 0.3 * dt; }); if (Math.random() < dt * 0.05) log('Plus de rations ! L\'équipage a faim.'); }
   const ro = Math.min(S.ore, workers('refinery') * 0.5 * prodMul() * dt); S.ore -= ro; S.fuel += ro * 0.2;
-  const ws = Math.min(S.scrap, workers('workshop') * 0.4 * RV('tournevis', 1.5) * prodMul() * dt); S.scrap -= ws; S.parts += ws * 0.12;
+  const ws = Math.min(S.scrap, workers('workshop') * 0.4 * RV('tournevis', 1.5) * (S.node === 'forge' ? 2 : 1) * prodMul() * dt); S.scrap -= ws; S.parts += ws * 0.12;
   const fo = tl('fonderie') * BAL.foundry * prodMul() * RV('fourneau', 2) * dt; if (fo && S.ore >= fo * BAL.foundryOre) { S.ore -= fo * BAL.foundryOre; S.parts += fo; }
   const shp = workers('shield');
   S.smax = S.node === 'nebuleuse' || S.node === 'tempete' ? 0 : Math.floor(shp * 1.5);
@@ -2595,7 +2639,7 @@ function update(dt) {
   }
   for (const a of asteroids) {
     a.x += a.vx * dt; a.z += a.vz * dt; a.rot += a.vr * dt; a.flash -= dt;
-    if (a === target && miners > 0) { a.hp -= miners * 2.5 * eLv('laser') * (1 + 0.15 * tl('forage')) * prodMul() * RV('cristal', 1.25) * dt; if (Math.random() < dt * 25) burst([a.x, a.y, a.z], '255,200,90', 1, 30); }
+    if (a === target && miners > 0) { a.hp -= miners * 2.5 * eLv('laser') * (1 + 0.15 * tl('forage')) * prodMul() * RV('cristal', 1.25) * RV('servocrane', 1.15) * dt; if (Math.random() < dt * 25) burst([a.x, a.y, a.z], '255,200,90', 1, 30); }
   }
   for (const a of asteroids.filter(a => a.hp <= 0)) { const gain = Math.round(a.max * 0.9 * oreMul); S.ore += gain; life('ore', gain); prog('mine', gain); log(`+${gain}⛏`); burst([a.x, a.y, a.z], '200,160,110', 26, 50); }
   for (const a of asteroids) if (a.hp <= 0 || gone([a.x, a.y, a.z], 40, [a.vx, 0, a.vz])) { a.dead = true; freeMesh(a.mesh); }
@@ -2929,6 +2973,10 @@ function actionCore(a, d) {
       if (c.type === 'restaurant') {
         const f = 40 + 10 * S.sector; S.food += f; S.cheer = Math.min(30, S.cheer + 15);
         log(`Restaurant au bout du Vide : le plat du jour vous regarde et vous recommande le dessert. +${f}♣, moral en hausse.`);
+      }
+      if (c.type === 'forge') {
+        const pa = 3 + S.sector; S.parts += pa;
+        log(`Monde-forge : des prêtres-mécaniciens à capuche rouge vous échangent +${pa}⚒ contre des prières à vos moteurs. Atelier ×2 tant que vous restez.`);
       }
       if (c.type === 'vertrou') {
         // jamais par-dessus un amiral : ni celui du secteur d'arrivée, ni celui du suivant

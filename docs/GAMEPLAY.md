@@ -111,6 +111,7 @@ Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence : un quart de 
   - **Tempête solaire :** production +50 % (minage, rations, raffinerie, atelier, fonderie), boucliers coupés, pirates rares.
   - **Station abandonnée :** butin à l'arrivée (ferraille et pièces), mais une vague pirate arrive 6 s plus tard.
   - **Restaurant au bout du Vide :** +40♣ (+10 par secteur) et du moral à l'arrivée, aucune attaque.
+  - **Monde-forge** (à partir du secteur 5) : +3⚒ (+1 par secteur) à l'arrivée, atelier ×2 sur place.
   - **Trou de ver** (à partir du secteur 4) : on arrive un secteur plus loin, sauf si ce saut passerait par-dessus un amiral.
 - **Décor :** chaque secteur a sa propre scène, adaptée au lieu : planète (géante gazeuse à anneaux, tellurique, océan, glacée, volcanique), lune, trou noir, galaxie spirale, soleil lointain, pulsar, comète de passage. L'astre principal apparaît près du vaisseau ; les autres sont dispersés sur le bureau, à découvrir en déplaçant les fenêtres. Son nom s'affiche dans NAV et dans le Plan. Réglage FX › Décor : complet, discret ou aucun.
 - **Événements à choix**, toutes les 2 à 5 minutes hors combat : capsule de survie, vaisseau fantôme, colporteur, micrométéores, fièvre, rançon pirate, anomalie, anniversaire, conteneur. Nouveaux : antiquaire (une relique contre de la ferraille), baleine du vide (la suivre, la harponner ou la regarder passer), balise pirate (embuscade ou ferraille), champ de cristaux (beaucoup de minerai, risque d'incendie au minage). Certains choix exigent une salle active.
@@ -138,6 +139,14 @@ Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence : un quart de 
   - voyageur à longue écharpe (répare tout) ;
   - pilule rouge ou bleue (la rouge change les prochains sauts en reliques et ceintures riches) ;
   - borne d'arcade.
+- **Clins d'œil grimdark** (futur gothique, peaux-vertes, prêtres-mécaniciens) :
+  - esprit de la machine contrarié (rites d'entretien : expérience en machines) ;
+  - épave peinte en rouge (la peinture, ou la ferraille et une vague de ses propriétaires) ;
+  - inspection inquisitoriale (dîme de 25 % de la ferraille, dénoncer le cuisinier, ou fuir et attirer des chasseurs de primes) ;
+  - tempête dans l'Immaterium (un secteur de plus, au prix du moral et d'un incendie) ;
+  - servo-crâne égaré ;
+  - petit passager clandestin vert (Snik, mécano Geek) ;
+  - astéroïde vivant d'une flotte-ruche (beaucoup de minerai, équipage blessé).
 - **Radio :** hors combat, toutes les 4 à 9 minutes, un message d'ambiance s'affiche dans le journal. Ce sont des clins d'œil.
 - **Code Konami** (↑↑↓↓←→←→BA, dans n'importe quelle fenêtre) : une fois, coque et équipage remis à neuf et +30⚒, avec un succès secret.
 - Huit prénoms d'équipage sont des clins d'œil : Ada, Grace, Hedy, Alan, Linus, Ripley, Deckard, Spike.
@@ -194,9 +203,9 @@ Au-delà du Long-courrier, les refontes continuent : **Mk II, Mk III…** Chacun
 
 ### Reliques
 
-Vingt trouvailles uniques, chacune avec un effet. Elles restent jusqu'au prochain prestige : chaque partie est une nouvelle chasse.
+Vingt-deux trouvailles uniques, chacune avec un effet. Elles restent jusqu'au prochain prestige : chaque partie est une nouvelle chasse.
 
-- **Sources :** épaves (4 % de chance, 40 % dans un champ de reliques), soute d'un vaisseau amiral abattu (garantie), antiquaire. Les reliques « geek » viennent de leurs événements : serviette (auto-stoppeur, une chance sur deux), disque d'or (sonde), canard (débogueur), dé à vingt faces (20 naturel à la taverne), anneau (dragon), tournevis sonique (voyageur à écharpe, une chance sur deux), chat (boîte, une chance sur deux), cube de compagnie (centre d'essais). Une relique en double est revendue.
+- **Sources :** épaves (4 % de chance, 40 % dans un champ de reliques), soute d'un vaisseau amiral abattu (garantie), antiquaire. Les reliques « geek » viennent de leurs événements : serviette (auto-stoppeur, une chance sur deux), disque d'or (sonde), canard (débogueur), dé à vingt faces (20 naturel à la taverne), anneau (dragon), tournevis sonique (voyageur à écharpe, une chance sur deux), chat (boîte, une chance sur deux), cube de compagnie (centre d'essais), peinture rouge (épave peinte), servo-crâne (servo-crâne égaré). Une relique en double est revendue.
 
 | Relique | Effet |
 |---|---|
@@ -220,10 +229,12 @@ Vingt trouvailles uniques, chacune avec un effet. Elles restent jusqu'au prochai
 | Tournevis sonique | atelier ×1,5 |
 | Chat de bord | butin des épaves +30 % |
 | Cube de compagnie | dégâts à la coque −10 % |
+| Pot de peinture rouge | esquive +10 % |
+| Servo-crâne | minage +15 % |
 
 ### Succès
 
-Quarante-deux succès **permanents**, conservés au prestige. Chacun donne +2 % de production et de dégâts. Ils portent sur le secteur atteint (5, 10, 15, 20, 30), les pirates abattus (10 à 5 000, au total), les amiraux, les épaves fouillées, les sauts, le minerai extrait (100k à 1G), les prestiges, les reliques réunies dans une partie, le Long-courrier, la refonte Mk II et un équipage de 8. Il y a aussi des clins d'œil : plus de 9000⛏, le secteur 42, 1337 pirates, 25 et 100 événements vécus. Huit succès sont secrets : le code Konami, la simulation reprogrammée, le signal des années 80, la vérité sur le gâteau, éteindre et rallumer, la pilule rouge, l'or du dragon et le refus de l'assimilation. Leur description reste cachée tant qu'ils ne sont pas obtenus.
+Quarante-cinq succès **permanents**, conservés au prestige. Chacun donne +2 % de production et de dégâts. Ils portent sur le secteur atteint (5, 10, 15, 20, 30), les pirates abattus (10 à 5 000, au total), les amiraux, les épaves fouillées, les sauts, le minerai extrait (100k à 1G), les prestiges, les reliques réunies dans une partie, le Long-courrier, la refonte Mk II et un équipage de 8. Il y a aussi des clins d'œil : plus de 9000⛏, le secteur 42, 1337 pirates, 25 et 100 événements vécus. Onze succès sont secrets : le code Konami, la simulation reprogrammée, le signal des années 80, la vérité sur le gâteau, éteindre et rallumer, la pilule rouge, l'or du dragon le refus de l'assimilation, WAAAGH !, l'inspection passée et les rites d'entretien. Leur description reste cachée tant qu'ils ne sont pas obtenus.
 
 ## Pilote automatique
 
