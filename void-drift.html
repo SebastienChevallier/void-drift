@@ -1281,6 +1281,35 @@ function drawVisitor() {
   for (const z of [-4, -1.5, 1.5, 4]) { beam(g, [11, -1, z], [19, -2.5, z * 1.8], 0.6, hex('#6a8a4a')); ell(g, 19, -2.5, z * 1.8, 1, 1, 1, hex('#aaff70'), 1, 6, 4); }
   for (const sz of [1, -1]) ell(g, -3, 0, 6.6 * sz, 2, 1, 1, hex('#aaff70'), 0.8, 6, 4);
   M.biovaisseau = mesh(g);
+  // guêpe : petit abdomen rayé jaune et noir, ailes translucides, dard
+  g = Geo(); ell(g, 0, 0, 0, 4.2, 1.8, 1.8, hex('#e8b820'), 0, 10, 6); for (const x of [-1.6, 0.4, 2.4]) box(g, x, 0, 0, 0.8, 3.7, 3.7, hex('#18160e'));
+  ell(g, -4.6, 0.3, 0, 1.6, 1.4, 1.4, hex('#2a2414'), 0, 8, 5); ell(g, -5.4, 0.7, 0, 0.6, 0.6, 1.4, hex('#ff5030'), 0.9, 6, 4);
+  for (const sz of [1, -1]) extrude(g, [[-2.4, 0.8 * sz], [0.6, 0.8 * sz], [1.2, 4.2 * sz], [-1.6, 4.4 * sz]], 1.6, 1.75, hex('#7f94a8'));
+  beam(g, [4, 0, 0], [6.4, 0, 0], 0.25, hex('#ffe060'), 0.6); M.guepe = mesh(g);
+  // sangsue : trois anneaux bruns, mâchoire à crochets, ventouse rouge
+  g = Geo(); ell(g, 4, 0, 0, 3, 2.4, 2.4, hex('#a8705a'), 0, 10, 6); ell(g, 0, 0, 0, 3.4, 2.8, 2.8, hex('#c0806a'), 0, 10, 6); ell(g, -4, 0, 0, 3, 2.6, 2.6, hex('#d09078'), 0, 10, 6);
+  ell(g, -6.8, 0, 0, 1, 1.8, 1.8, hex('#ff4050'), 0.8, 8, 5); for (const a of [0, 1.6, 3.2, 4.7]) beam(g, [-6, Math.cos(a) * 1.8, Math.sin(a) * 1.8], [-9.5, Math.cos(a) * 3, Math.sin(a) * 3], 0.3, hex('#d8d0c0'));
+  M.sangsue = mesh(g);
+  // poseur de mines : coque trapue vert-de-gris, baie arrière, râtelier de mines
+  g = Geo(); extrude(g, [[-13, 0], [-9, -7], [10, -8], [14, -5], [14, 5], [10, 8], [-9, 7]], -2.8, 2.8, hex('#5a6a58'), 0, 0.9, 0.9);
+  box(g, 11, 0, 0, 6, 4.4, 9, hex('#2a3028')); for (const z of [-3, 0, 3]) ell(g, 9.5, 2.6, z, 1.1, 1.1, 1.1, hex('#3a3a3a'), 0, 8, 5), box(g, 9.5, 3.8, z, 0.5, 0.5, 0.5, hex('#ff3030'), 1);
+  box(g, -4, 3.6, 0, 6, 2.2, 5, hex('#4a564a')); box(g, -6.6, 4, 0, 0.6, 1, 4, hex('#c8ffa0'), 0.7);
+  for (const z of [-5, 5]) box(g, 14.4, 0, z, 0.6, 2, 2.6, hex('#ff9a40'), 1); M.poseur = mesh(g);
+  // mine : sphère sombre hérissée de pointes, voyant rouge
+  g = Geo(); ell(g, 0, 0, 0, 3.2, 3.2, 3.2, hex('#7a7a86'), 0, 10, 6);
+  for (const [x, y, z] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [0.7, 0.7, 0], [-0.7, 0.7, 0], [0, 0.7, 0.7], [0, 0.7, -0.7]]) beam(g, [x * 3, y * 3, z * 3], [x * 5.2, y * 5.2, z * 5.2], 0.4, METAL);
+  box(g, 0, 3.3, 0, 1.4, 0.8, 1.4, hex('#ff2020'), 1); cylY(g, 0, 0, -0.5, 0.5, 3.35, 3.35, hex('#ffb020'), 0.7, 14); M.mine = mesh(g);
+  // lancier : fuseau noir et rouge, canon très long, lunette
+  g = Geo(); extrude(g, [[-10, 0], [-4, -2.6], [12, -3.4], [15, 0], [12, 3.4], [-4, 2.6]], -1.6, 1.6, hex('#26222a'), 0, 0.85, 0.85);
+  for (const sz of [1, -1]) extrude(g, [[2, 3 * sz], [10, 3 * sz], [13, 9 * sz], [8, 9 * sz]], -0.4, 0.4, hex('#8a2028'));
+  cylX(g, -32, -9, 0.6, 0, 0.7, 1.1, hex('#4a4650'), 0, 8); cylX(g, -33, -32, 0.6, 0, 1.2, 1.2, hex('#2a2830'), 0, 8); box(g, -31, 0.6, 0, 1.2, 0.6, 0.6, hex('#ff3040'), 1);
+  cylX(g, -4, 2, 2.4, 0, 0.8, 0.8, hex('#3a3640'), 0, 8); box(g, -4.2, 2.4, 0, 0.3, 1, 1, hex('#ff3040'), 0.9);
+  for (const z of [-2, 2]) box(g, 15.4, 0, z, 0.6, 1.6, 1.6, hex('#ff6050'), 1); M.lancier = mesh(g);
+  // frégate à bouclier : coque hexagonale blanche et bleu canard, émetteur à anneau cyan
+  g = Geo(); extrude(g, [[-12, 0], [-6, -9], [8, -9], [14, 0], [8, 9], [-6, 9]], -2.4, 2.4, hex('#c8d4d8'), 0, 0.9, 0.9);
+  extrude(g, [[-8, 0], [-4, -6], [6, -6], [10, 0], [6, 6], [-4, 6]], 2.4, 3.4, hex('#2a7a86'), 0, 0.9, 1);
+  cylY(g, 0, 0, 3.4, 6, 1.2, 1.2, hex('#5a6a70'), 0, 10); cylY(g, 0, 0, 6, 6.6, 4.4, 4.4, hex('#7ff4ff'), 0.9, 18); cylY(g, 0, 0, 6.6, 7.2, 3.6, 2, hex('#2a5a66'), 0, 18);
+  for (const z of [-5, 0, 5]) box(g, 14.4, 0, z, 0.6, 2.2, 2.6, hex('#8ff'), 1); M.fregate = mesh(g);
   g = Geo(); seed = 7;
   for (let k = 0; k < 6; k++) box(g, (rnd() - 0.5) * 22, (rnd() - 0.5) * 6, (rnd() - 0.5) * 14, 4 + rnd() * 10, 2 + rnd() * 3, 3 + rnd() * 8, hex('#6a6f7a'), 0, rnd() * 3);
   box(g, -4, 4, 0, 2, 2, 2, hex('#5f8'), 1); M.wreck = mesh(g);
@@ -2011,6 +2040,11 @@ function drawFreeFx() {
   for (const e of enemies) {
     const big = e.type === 'amiral', r = big ? 23 : ETYPE[e.type].eng ?? 11, a = project(add([e.x, e.y, e.z], [r * Math.cos(e.ry), 0, -r * Math.sin(e.ry)]));
     if (!fx3D()) glowAt(a[0], a[1], big ? 14 : 7, ETYPE[e.type || 'chasseur'].glow, 0.7);
+    if (e.sh > 0) {   // bulle de bouclier : plus elle est chargée, plus elle est nette
+      const c = project([e.x, e.y, e.z]), r = eHit(e) * zoom * 1.25;
+      f2.strokeStyle = `rgba(120,240,255,${0.18 + 0.18 * e.sh})`; f2.lineWidth = 1 + 0.5 * e.sh; f2.beginPath(); f2.arc(c[0], c[1], r, 0, TAU); f2.stroke();
+    }
+    if (e.type === 'lancier' && e.cool < 1.2) glowAt(...project(add([e.x, e.y, e.z], [-31 * Math.cos(e.ry), 0, 31 * Math.sin(e.ry)])), 3 + (1.2 - e.cool) * 8, '255,60,70', 0.9);
     if (big && e.max) {   // jauge de vie de l'amiral
       const c = project([e.x, e.y + 14, e.z]), w = 46, k = Math.max(0, e.hp / e.max);
       f2.fillStyle = 'rgba(255,60,40,.25)'; f2.fillRect(c[0] - w / 2, c[1] - 26, w, 4);
@@ -2170,10 +2204,16 @@ const ETYPE = {
   intercepteur: { n: 'Intercepteur',   hp: 2,  cool: [1.2, 2.4], tint: [1, 1, 1], glow: '80,220,255', dodge: 0.35, loot: 1, mesh: 'intercepteur', eng: 11, hit: 9 },   // S6+ : esquive un tir sur trois
   porte:        { n: 'Porte-drones',   hp: 14, cool: [99, 99],   tint: [1, 1, 1], glow: '255,210,60', loot: 3, mesh: 'porte', eng: 18, hit: 16 },                   // S9+ : lâche des drones
   drone:        { n: 'Drone',          hp: 0.8, cool: [1.5, 3],  tint: [1, 1, 1], glow: '255,90,70', loot: 0.3, mesh: 'drone', eng: 0, hit: 6 },
-  brulot:       { n: 'Brûlot',          hp: 1.5, cool: [99, 99], tint: [1, 1, 1], glow: '255,70,40', loot: 0.6, mesh: 'brulot', eng: 7, hit: 7 },            // S4+ : fonce et explose au contact
+  brulot:       { n: 'Brûlot',          hp: 1.5, cool: [99, 99], tint: [1, 1, 1], glow: '255,70,40', loot: 0.6, mesh: 'brulot', eng: 7, hit: 7, ram: 70, boom: 2 },            // S4+ : fonce et explose au contact
   ork:          { n: 'Ferrailleur peau-verte', hp: 7, cool: [3, 4.5], tint: [1, 1, 1], glow: '255,120,40', loot: 2.5, mesh: 'ork', eng: 14, hit: 13, burst: 3 },   // S5+ : rafales imprécises
   furtif:       { n: 'Corsaire furtif', hp: 5,  cool: [2.5, 4], tint: [1, 1, 1], glow: '190,120,255', loot: 2, mesh: 'furtif', eng: 12, hit: 11 },           // S7+ : camouflage intermittent
   biovaisseau:  { n: 'Bio-vaisseau',    hp: 16, cool: [4, 6],   tint: [1, 1, 1], glow: '170,255,110', loot: 3.5, mesh: 'biovaisseau', eng: 0, hit: 15, heavy: true, regen: 0.03 },   // S10+ : se régénère
+  guepe:        { n: 'Guêpe',           hp: 0.7, cool: [2, 3.4], tint: [1, 1, 1], glow: '255,220,60', loot: 0.4, mesh: 'guepe', eng: 4, hit: 6, swarm: 3 },   // S3+ : par trois, rapides
+  sangsue:      { n: 'Sangsue',         hp: 4,  cool: [99, 99], tint: [1, 1, 1], glow: '255,70,90', loot: 1, mesh: 'sangsue', eng: 0, hit: 8 },                     // S6+ : s'accroche et draine la ferraille
+  poseur:       { n: 'Poseur de mines', hp: 10, cool: [99, 99], tint: [1, 1, 1], glow: '200,255,160', loot: 3, mesh: 'poseur', eng: 15, hit: 14 },                 // S8+ : sème des mines
+  mine:         { n: 'Mine',            hp: 0.6, cool: [99, 99], tint: [1, 1, 1], glow: '255,40,40', loot: 0.1, mesh: 'mine', eng: 0, hit: 7, ram: 16, boom: 1 },
+  lancier:      { n: 'Lancier',         hp: 5,  cool: [7, 9],   tint: [1, 1, 1], glow: '255,60,70', loot: 2.5, mesh: 'lancier', eng: 16, hit: 11, heavy: true, pow: 2.2, spd: 330, far: 1 },   // S8+ : tir chargé de loin
+  fregate:      { n: 'Frégate à bouclier', hp: 9, cool: [3, 4.5], tint: [1, 1, 1], glow: '120,240,255', loot: 3, mesh: 'fregate', eng: 15, hit: 14, shield: 3 },    // S11+ : bouclier qui se recharge
   croiseur:     { n: 'Croiseur blindé', hp: 18, cool: [6, 8],    tint: [1, 1, 1], glow: '190,210,255', armor: 0.5, heavy: true, loot: 4, mesh: 'croiseur', eng: 22, hit: 17 },   // S12+ : blindé
 };
 const eMesh = e => M[(ETYPE[e.type] || {}).mesh] || (e.type === 'amiral' ? M.boss : M.enemy);
@@ -2182,13 +2222,18 @@ const eHit = e => e.type === 'amiral' ? 22 : (ETYPE[e.type] || {}).hit || 10;
 // tirage du type d'un pirate selon la profondeur
 function pickEnemy() {
   const r = Math.random(), s = S.sector;
-  if (s >= 12 && r < 0.1) return 'croiseur';
-  if (s >= 10 && r < 0.17) return 'biovaisseau';
-  if (s >= 9 && r < 0.25) return 'porte';
-  if (s >= 7 && r < 0.33) return 'furtif';
-  if (s >= 6 && r < 0.44) return 'intercepteur';
-  if (s >= 5 && r < 0.53) return 'ork';
-  if (s >= 4 && r < 0.6) return 'brulot';
+  if (s >= 12 && r < 0.08) return 'croiseur';
+  if (s >= 11 && r < 0.14) return 'fregate';
+  if (s >= 10 && r < 0.2) return 'biovaisseau';
+  if (s >= 9 && r < 0.26) return 'porte';
+  if (s >= 8 && r < 0.31) return 'lancier';
+  if (s >= 8 && r < 0.36) return 'poseur';
+  if (s >= 7 && r < 0.42) return 'furtif';
+  if (s >= 6 && r < 0.49) return 'intercepteur';
+  if (s >= 6 && r < 0.54) return 'sangsue';
+  if (s >= 5 && r < 0.61) return 'ork';
+  if (s >= 4 && r < 0.67) return 'brulot';
+  if (s >= 3 && r < 0.73) return 'guepe';
   const r2 = Math.random();
   return s >= 3 && r2 < 0.22 ? 'abordeur' : s >= 2 && r2 < 0.5 ? 'canonniere' : 'chasseur';
 }
@@ -2251,8 +2296,12 @@ function spawnWave() {
   const n = boss ? Math.ceil(S.sector / BAL.bossEvery) : Math.max(1, Math.round((0.4 + S.sector * 0.55) * (S.node === 'pirate' ? 1.5 : 1) + Math.random() * 1.2));
   for (let k = 0; k < n; k++) {
     const type = boss ? 'chasseur' : pickEnemy();
-    const q = IS_DESK ? farPoint(BAL.farEnemy[0], BAL.farEnemy[1]) : [40 + Math.random() * (VW - 80), -30 - k * 25], p = unproject(q[0], q[1], 8), E = ETYPE[type];
-    enemies.push({ id: ++entSeq, far: IS_DESK, type, x: p[0], y: p[1], z: p[2], hsx: 0.1 + Math.random() * 0.8, hsy: 22 + Math.random() * 60, hp: E.hp * S.sector, cool: 2 + Math.random() * 3, ph: Math.random() * 6, flash: 0, ry: 0 });
+    const q = IS_DESK ? farPoint(BAL.farEnemy[0], BAL.farEnemy[1]) : [40 + Math.random() * (VW - 80), -30 - k * 25], E = ETYPE[type];
+    const hsx = 0.1 + Math.random() * 0.8, hsy = E.far ? 12 + Math.random() * 10 : 22 + Math.random() * 60;
+    for (let c = 0; c < (E.swarm ? (S.sector < 6 ? 2 : E.swarm) : 1); c++) {   // un essaim arrive groupé, en formation lâche
+      const p = unproject(q[0] + c * 14, q[1] - c * 10, 8);
+      enemies.push({ id: ++entSeq, far: IS_DESK, type, x: p[0], y: p[1], z: p[2], hsx: Math.min(0.92, hsx + c * 0.05), hsy: hsy + c * 9, hp: E.hp * S.sector, cool: 2 + Math.random() * 3, ph: Math.random() * 6, flash: 0, ry: 0, sh: E.shield || 0 });
+    }
   }
   if (boss) {
     const q = IS_DESK ? farPoint(BAL.farEnemy[0], BAL.farEnemy[1]) : [VW * 0.6, -60], p = unproject(q[0], q[1], 8), hp = BAL.bossHp * S.sector;
@@ -2280,7 +2329,7 @@ function hitShip(b) {
   const p = [b.x, b.y, b.z];
   if (S.shield >= 1) { S.shield -= 1; shieldHit = 0.5; burst(p, '120,200,255', 8, 40); shakeWin(1.5, 0.12); return; }
   if (Math.random() < Math.min(0.45, workers('bridge') * 0.12) + RV('peinture', 0.1, 0)) { burst(p, '120,200,255', 5); return; }   // esquive du pilote
-  const k = b.heavy ? 1.8 : 1, si = b.si;
+  const k = (b.heavy ? 1.8 : 1) * (b.pow || 1), si = b.si;
   S.hull -= (3 + S.sector * 1.5) * k * armorMul() * RV('cube', 0.9) / Math.sqrt(vMul()); shake = 0.3; glitch = Math.max(glitch, 0.15);
   shakeWin(b.heavy ? 7 : 3, b.heavy ? 0.35 : 0.18);
   burst(p, '255,180,60', 14);
@@ -2809,14 +2858,28 @@ function update(dt) {
       if (d < 50 / zoom) e.far = false;
       continue;
     }
-    if (e.type === 'brulot') {   // fonce sur la coque et explose
+    const ET = ETYPE[e.type];
+    if (ET.ram) {   // brûlot, mine : fonce (ou dérive) sur la coque et explose au contact
       const h = sw([0, 2, 0]); e.ry = Math.atan2(h[2] - e.z, -(h[0] - e.x));
-      const dx = h[0] - e.x, dz = h[2] - e.z, d = Math.hypot(dx, dz), st = Math.min(d, 70 / zoom * dt); e.x += dx / (d || 1) * st; e.z += dz / (d || 1) * st;
+      const dx = h[0] - e.x, dz = h[2] - e.z, d = Math.hypot(dx, dz), st = Math.min(d, ET.ram / zoom * dt); e.x += dx / (d || 1) * st; e.z += dz / (d || 1) * st;
       if (d < 14) {
-        e.docked = true; const si = Math.random() * tr.slots.length | 0; hitShip({ x: e.x, y: e.y, z: e.z, heavy: true, si }); hitShip({ x: e.x, y: e.y, z: e.z, heavy: true, si });
-        burst([e.x, e.y, e.z], '255,150,40', 40, 90); shake = Math.max(shake, 0.5); log('Un brûlot explose contre la coque !');
+        e.docked = true; const si = Math.random() * tr.slots.length | 0;
+        for (let k = 0; k < ET.boom; k++) hitShip({ x: e.x, y: e.y, z: e.z, heavy: ET.boom > 1, si });
+        burst([e.x, e.y, e.z], '255,150,40', 20 + 10 * ET.boom, 90); shake = Math.max(shake, 0.25 * ET.boom); log(e.type === 'mine' ? 'Une mine saute contre la coque !' : 'Un brûlot explose contre la coque !');
       }
       continue;
+    }
+    if (e.type === 'sangsue') {   // s'accroche à la coque et draine la ferraille jusqu'à ce qu'on l'abatte
+      const h = sw([-T().len * 0.2 + 8 * Math.sin(e.id), 4, -17]);   // sur le flanc, côté caméra
+      e.x += (h[0] - e.x) * Math.min(1, dt * (e.latched ? 8 : 0.6)); e.z += (h[2] - e.z) * Math.min(1, dt * (e.latched ? 8 : 0.6)); e.y = h[1];
+      e.ry = Math.atan2(ship[2] - e.z, -(ship[0] - e.x));
+      if (!e.latched && Math.hypot(e.x - h[0], e.z - h[2]) < 6) { e.latched = true; log('Une sangsue s\'accroche à la coque et draine la ferraille ! Abats-la.'); }
+      if (e.latched) { const d = Math.min(S.scrap, 1.5 * S.sector * dt); S.scrap -= d; e.drained = (e.drained || 0) + d; if (Math.random() < dt * 6) burst([e.x, e.y, e.z], '255,70,90', 1, 15); }
+      continue;
+    }
+    if (ET.shield && e.sh < ET.shield && (e.shT = (e.shT || 0) + dt) > 6) { e.sh++; e.shT = 0; }   // bouclier : une charge toutes les 6 s
+    if (e.type === 'lancier' && e.cool < 1.2 && Math.random() < dt * 30) {   // charge du tir : particules aspirées vers la bouche du canon
+      const m = add([e.x, e.y, e.z], [-30 * Math.cos(e.ry), 0, 30 * Math.sin(e.ry)]); burst(m, '255,80,90', 1, 12);
     }
     if (e.type === 'furtif') e.cloak = Math.sin(e.ph * 0.9) > 0.35;
     if (ETYPE[e.type].regen && e.flash < -2) e.hp = Math.min(ETYPE[e.type].hp * S.sector, e.hp + ETYPE[e.type].hp * S.sector * ETYPE[e.type].regen * dt);
@@ -2830,6 +2893,12 @@ function update(dt) {
     }
     e.ry = Math.atan2(ship[2] - e.z, -(ship[0] - e.x));
     if (e.type === 'intercepteur') e.ph += dt * 1.8;   // zigzague vite
+    if (e.type === 'guepe') e.ph += dt * 2.6;
+    if (e.type === 'poseur' && (e.spawnT = (e.spawnT ?? 2.5) - dt) <= 0 && enemies.filter(x => x.type === 'mine').length < 4) {
+      e.spawnT = 5;
+      enemies.push({ id: ++entSeq, far: false, type: 'mine', x: e.x, y: e.y, z: e.z, hsx: 0.5, hsy: 50, hp: ETYPE.mine.hp * S.sector, cool: 99, ph: Math.random() * 6, flash: 0, ry: 0 });
+      burst([e.x, e.y, e.z], ETYPE.poseur.glow, 6, 25);
+    }
     if (e.type === 'porte' && (e.spawnT = (e.spawnT ?? 3) - dt) <= 0 && enemies.filter(x => x.type === 'drone').length < 3) {
       e.spawnT = 6;
       enemies.push({ id: ++entSeq, far: false, type: 'drone', x: e.x, y: e.y, z: e.z, hsx: 0.15 + Math.random() * 0.7, hsy: 20 + Math.random() * 70, hp: ETYPE.drone.hp * S.sector, cool: 1.5, ph: Math.random() * 6, flash: 0, ry: 0 });
@@ -2841,7 +2910,7 @@ function update(dt) {
       const si = Math.random() * tr.slots.length | 0, p = slotW(si), heavy = e.type === 'canonniere' || e.type === 'amiral' || !!ETYPE[e.type].heavy;
       for (let k = 0; k < (ETYPE[e.type].burst || 1); k++) {   // rafale : tirs dispersés, un peu décalés
         const spread = k ? 1.6 : 0.6;
-        fire([e.x - k * 2, e.y, e.z + k * 1.5], [p[0] + (Math.random() - 0.5) * R.w * spread, p[1] + 4, p[2] + (Math.random() - 0.5) * R.d * spread], 1, false, (heavy ? 110 : 140) - k * 12, { si, heavy });
+        fire([e.x - k * 2, e.y, e.z + k * 1.5], [p[0] + (Math.random() - 0.5) * R.w * spread, p[1] + 4, p[2] + (Math.random() - 0.5) * R.d * spread], 1, false, (ETYPE[e.type].spd || (heavy ? 110 : 140)) - k * 12, { si, heavy, pow: ETYPE[e.type].pow });
       }
       const c = ETYPE[e.type].cool; e.cool = c[0] + Math.random() * (c[1] - c[0]);
     }
@@ -2866,6 +2935,7 @@ function update(dt) {
       for (const e of enemies) if (!e.cloak && Math.hypot(e.x - b.x, e.y - b.y, e.z - b.z) < eHit(e)) {
         const E = ETYPE[e.type]; b.dead = true;
         if (E.dodge && Math.random() < E.dodge) { burst([b.x, b.y, b.z], '160,170,190', 3); break; }   // esquive
+        if (e.sh > 0) { e.sh--; e.shT = 0; burst([b.x, b.y, b.z], '120,240,255', 10, 40); break; }   // bouclier de la frégate
         const crit = hasR('de20') && Math.random() < 0.05 ? 5 : 1; if (crit > 1) burst([b.x, b.y, b.z], '255,240,120', 14, 60);
         e.hp -= b.dmg * crit * vMul() * RV('canon', 1.2) * RV('anneau', 1.3) * (E.armor || 1); e.flash = 0.1; burst([b.x, b.y, b.z], E.armor ? '200,200,255' : '90,230,255', 6); break;
       }
@@ -2877,6 +2947,7 @@ function update(dt) {
   for (const e of enemies.filter(e => e.hp <= 0)) {
     const s = Math.round(4 * S.sector * loot * (e.type === 'canonniere' ? 2 : e.type === 'amiral' ? 8 : ETYPE[e.type].loot || 1) * vMul() * RV('idole', 1.3)); S.scrap += s; S.ore += 2 * S.sector;
     let m = `${ETYPE[e.type].n} détruit(e). +${s}⚙`;
+    if (e.drained) { const g = Math.floor(e.drained); S.scrap += g; m += ` (+${fmtN(g)}⚙ drainés récupérés)`; }
     S.kills = (S.kills || 0) + 1; prog('kill'); life('kills');
     if (e.type === 'amiral') {
       const pa = 5 + S.sector; S.parts += pa; S.bossDone = Math.max(S.bossDone || 0, S.sector); prog('boss');

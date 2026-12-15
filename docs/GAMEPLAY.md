@@ -85,6 +85,11 @@ Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence : un quart de 
   - **Ferrailleur peau-verte** (à partir du secteur 5) : tire des **rafales de 3 tirs** imprécis. Butin ×2,5.
   - **Corsaire furtif** (à partir du secteur 7) : se **camoufle** par intermittence. Camouflé, il est presque invisible, intouchable, et ni la tourelle ni le clic ne peuvent le viser. Butin ×2.
   - **Bio-vaisseau** (à partir du secteur 10) : tirs lourds, **se régénère** (3 % de ses PV par seconde) s'il n'a pas été touché depuis 2 s. Il faut le harceler sans pause. Butin ×3,5.
+  - **Guêpe** (à partir du secteur 3) : arrive en **essaim** (2, puis 3 à partir du secteur 6). Toute petite, très fragile, zigzague vite.
+  - **Sangsue** (à partir du secteur 6) : ne tire pas, vient **s'accrocher au flanc** et **draine la ferraille** (1,5 par secteur et par seconde). La ferraille drainée est rendue quand on l'abat.
+  - **Poseur de mines** (à partir du secteur 8) : ne tire pas, sème une **mine** toutes les 5 s (4 au plus). Les mines dérivent lentement vers la coque et sautent au contact (un impact). Elles sont fragiles : la tourelle les abat.
+  - **Lancier** (à partir du secteur 8) : reste loin, en haut de la vue. Il **charge un tir** (lueur rouge au bout du canon pendant 1,2 s), puis tire un trait lourd, très rapide, qui fait 2,2 fois les dégâts d'un tir lourd. Butin ×2,5.
+  - **Frégate à bouclier** (à partir du secteur 11) : un **bouclier de 3 charges** absorbe les tirs. Il est dessiné comme une bulle cyan, plus nette quand il est chargé, et regagne une charge toutes les 6 s sans impact. Butin ×3.
   - Chasseur, canonnière et abordeur partagent la même coque rouge, teintée. Les autres ont **leur propre modèle** :
     - l'intercepteur est une fléchette bleue aux ailes en flèche ;
     - le porte-drones est une coque jaune, large et plate, avec une baie de lancement éclairée ;
@@ -93,7 +98,13 @@ Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence : un quart de 
     - le brûlot est une torpille rouge à pointes, avec des feux d'alerte ;
     - le ferrailleur est un tas de plaques rouges boulonnées, avec un gros canon, une mâchoire de dents et trois pots d'échappement ;
     - le furtif est un losange plat à facettes, avec des liserés violets ;
-    - le bio-vaisseau est une carapace violette à crête, avec une gueule rouge et quatre tentacules aux pointes luminescentes.
+    - le bio-vaisseau est une carapace violette à crête, avec une gueule rouge et quatre tentacules aux pointes luminescentes ;
+    - la guêpe est un abdomen rayé jaune et noir, avec des ailes et un dard ;
+    - la sangsue est faite de trois anneaux bruns, avec une ventouse rouge et des crochets ;
+    - le poseur est une coque trapue vert-de-gris, avec un râtelier de mines à l'arrière ;
+    - la mine est une sphère hérissée de pointes, avec une ceinture de feux et un voyant rouge ;
+    - le lancier est un fuseau noir et rouge, avec un canon très long et une lunette ;
+    - la frégate est une coque hexagonale blanche et bleu canard, avec un émetteur à anneau cyan.
 
     Leur zone de tir et de clic suit leur taille : le drone est petit, le porte-drones et le croiseur sont grands.
 - **Un tir qui touche** consomme d'abord une charge de bouclier, sinon peut être esquivé par le pilote. Sinon il abîme la coque **et une salle précise** : risque d'**incendie**, de **brèche** et de blessés.
