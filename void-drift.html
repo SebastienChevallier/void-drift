@@ -196,7 +196,7 @@ function mkProg(vs, fs) {
 // --- jeux de glyphes (un seul atlas) ---
 // RAMP / EDGES : filtre du fond ; les autres : matériau ASCII des modèles, un jeu par matière
 const RAMP = ' .,:-=+*o#%@', EDGES = '|/-\\';
-const MSET = { hull: ' .:;+*x%#@', rock: ' .,;o0O8&@', glow: ' .*+xoO@', body: ' .oO@', fire: '^wW' };
+const MSET = { hull: ' .:-=*#%@', plate: '[]', rock: ' .,:;ox%#@', glow: ' .:*oO@', body: ' .oO@', fire: ".'^*#" };
 const GLYPHS = RAMP + EDGES + Object.values(MSET).join('');
 const GOFF = {}; { let o = RAMP.length + EDGES.length; for (const k in MSET) { GOFF[k] = o; o += MSET[k].length; } }
 // matière d'un maillage (m.mat) : 0 coque, 1 roche, 2 corps (équipage, pirates)
@@ -241,7 +241,7 @@ float glyph(float g, vec2 p, vec2 cs, float a, float sc){
 }
 // une couche de glyphes de hauteur de case h (unités du modèle) : rgb = couleur, a = couverture
 vec4 layer(float h){
-  vec2 cs = vec2(ASP, 1.0) * h, uv = UV;
+  vec2 cs = vec2(ASP, 1.0) * h, uv = UV, bid = floor(UV / cs);
   float t = uTime, seedA = AX * 31.7 + log2(h) * 7.3;
   // flammes : le motif monte le long de la face et ondule. uFire > 1.5 : nappe de flammes en volume
   // (plans croisés dans la salle) dont seuls les glyphes de feu sont dessinés, de plus en plus rares en hauteur.
@@ -268,15 +268,17 @@ vec4 layer(float h){
   float hc = h21(id + seedA), hd = h21(id * 2.1 + seedA + 5.0);
   float Lc = clamp(L + dot(GL, ctr - UV), 0.0, 2.0);   // éclairage au centre de SA case
   vec3 col = LIT;
-  float g, a = 0.0, sc = 1.12 + 0.1 * hd;
+  float g, a = 0.0, sc = 1.04;
   if (FACING < 0.28 && EMI < 0.5 && fire < 0.05) {
     // silhouette : trait le long du bord (l'axe le moins écrasé de la face)
     g = ${RAMP.length}.0 + (CMPX > 0.5 ? 0.0 : 2.0); sc = 1.0;
   } else if (fire > 0.05) {
-    g = ${GOFF.fire}.0 + min(floor(fire * ${MSET.fire.length}.0 + hc * 0.8), ${MSET.fire.length - 1}.0);
-    a = sin(t * 7.0 + hc * 6.3) * 0.25;
-    sc = 0.75 + 0.45 * fire + 0.15 * sin(t * 11.0 + hd * 9.0);
-    p += vec2(sin(t * 13.0 + hc * 9.0), cos(t * 9.0 + hd * 7.0)) * cs * 0.06;
+    // feu : braises « . ' » en haut, langues « ^ * » puis cœur « # » ; un peu de balancement
+    g = ${GOFF.fire}.0 + min(floor(fire * ${MSET.fire.length}.0 + (hc - 0.5) * 0.6), ${MSET.fire.length - 1}.0);
+    a = sin(t * 7.0 + hc * 6.3) * 0.12;
+    sc = 0.9 + 0.2 * fire + 0.08 * sin(t * 11.0 + hd * 9.0);
+    p += vec2(sin(t * 13.0 + hc * 9.0), cos(t * 9.0 + hd * 7.0)) * cs * 0.05;
+    if (uFire > 3.5) { g = fire > 0.7 ? ${RAMP.length}.0 : fire > 0.4 ? 3.0 : 1.0; a = 0.0; }   // jet : | : . le long du panache
     col = mix(vec3(1.0, 0.25, 0.05), vec3(1.0, 0.92, 0.5), fire * (0.6 + 0.4 * h21(id + floor(t * 10.0))));
     if (uFire > 3.5) col = mix(uTint, vec3(1.0, 1.0, 0.92), fire * fire * 0.8);
     Lc = 0.6 + fire;
@@ -293,12 +295,14 @@ vec4 layer(float h){
       g = ${GOFF.rock}.0 + floor(clamp(k + (hc - 0.5) * 0.15, 0.0, 0.999) * ${MSET.rock.length}.0);
       a = hd * 6.2832;
     } else {
-      // coque : joints de plaques et quelques glyphes tournés d'un quart de tour
-      vec3 q = abs(fract(vO / 9.0) - 0.5);
-      float seam = step(0.44, max(q.x, q.z)) * step(abs(N.y), 0.9) + step(0.45, max(q.x, q.z)) * step(0.9, abs(N.y));
-      k = clamp(k + (hc - 0.5) * 0.14 - seam * 0.3, 0.0, 0.999);
+      // coque : rampe sobre (traits horizontaux = tôles), et plaques « [=====] » de 7 cases sur la surface,
+      // rangées décalées d'une ligne à l'autre ; les joints sont dessinés par [ et ].
+      k = clamp(k + (hc - 0.5) * 0.05, 0.0, 0.999);
       g = ${GOFF.hull}.0 + max(2.0, floor(k * ${MSET.hull.length}.0));
-      if (hd > 0.88) a = 1.5708 * floor(hd * 40.0);
+      float col7 = mod(bid.x + floor(mod(bid.y, 2.0)) * 3.0, 7.0);
+      if (k > 0.18 && all(equal(floor(uv / cs), bid))) {
+        if (col7 < 0.5) g = ${GOFF.plate}.0; else if (col7 > 5.5) g = ${GOFF.plate}.0 + 1.0;
+      }
     }
     if (abs(sin(a)) > 0.01) sc *= ASP;   // un glyphe tourné doit tenir dans sa case
   }
@@ -745,8 +749,7 @@ function drawPlumes(withShip) {
 function flameMesh(R) {
   return cached(`flame${R.w}_${R.d}_${R.h}`, () => {
     const g = Geo(), H = R.h * 2.2, c = hex('#ff8030');
-    box(g, 0, H / 2, -R.d * 0.15, R.w * 0.85, H, 0.05, c, 1); box(g, 0, H / 2, R.d * 0.15, R.w * 0.7, H, 0.05, c, 1);
-    box(g, -R.w * 0.15, H / 2, 0, 0.05, H, R.d * 0.8, c, 1); box(g, R.w * 0.2, H / 2, 0, 0.05, H, R.d * 0.65, c, 1);
+    box(g, 0, H / 2, 0, R.w * 0.85, H, 0.05, c, 1); box(g, 0, H / 2, 0, 0.05, H, R.d * 0.8, c, 1);
     return mesh(g);
   });
 }
