@@ -110,6 +110,21 @@ Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence : un quart de 
   - **Station abandonnée :** butin à l'arrivée (ferraille et pièces), mais une vague pirate arrive 6 s plus tard.
 - **Décor :** chaque secteur a sa propre scène, adaptée au lieu : planète (géante gazeuse à anneaux, tellurique, océan, glacée, volcanique), lune, trou noir, galaxie spirale, soleil lointain, pulsar, comète de passage. L'astre principal apparaît près du vaisseau ; les autres sont dispersés sur le bureau, à découvrir en déplaçant les fenêtres. Son nom s'affiche dans NAV et dans le Plan. Réglage FX › Décor : complet, discret ou aucun.
 - **Événements à choix**, toutes les 2 à 5 minutes hors combat : capsule de survie, vaisseau fantôme, colporteur, micrométéores, fièvre, rançon pirate, anomalie, anniversaire, conteneur. Nouveaux : antiquaire (une relique contre de la ferraille), baleine du vide (la suivre, la harponner ou la regarder passer), balise pirate (embuscade ou ferraille), champ de cristaux (beaucoup de minerai, risque d'incendie au minage). Certains choix exigent une salle active.
+- **Clins d'œil geek et pop**, mêlés aux autres événements :
+  - auto-stoppeur à la serviette (la Grande Question rapporte 42⛏ par secteur) ;
+  - cabine bleue (un quart d'heure de production en avance) ;
+  - monolithe noir (expérience dans toutes les compétences) ;
+  - IA de bord récalcitrante (« sudo » si le pont ou l'atelier est actif) ;
+  - simulation impossible (la reprogrammer) ;
+  - centre d'essais qui promet du gâteau ;
+  - boules de poils ronronnantes (moral contre rations) ;
+  - signal de détresse très années 80 ;
+  - sonde antique au disque d'or ;
+  - canard en caoutchouc ;
+  - taverne interlope (dés à 20 faces, pilote expérimenté).
+- **Radio :** hors combat, toutes les 4 à 9 minutes, un message d'ambiance s'affiche dans le journal. Ce sont des clins d'œil.
+- **Code Konami** (↑↑↓↓←→←→BA, dans n'importe quelle fenêtre) : une fois, coque et équipage remis à neuf et +30⚒, avec un succès secret.
+- Huit prénoms d'équipage sont des clins d'œil : Ada, Grace, Hedy, Alan, Linus, Ripley, Deckard, Spike.
 
 ## Objectifs (onglet OBJ)
 
@@ -163,9 +178,9 @@ Au-delà du Long-courrier, les refontes continuent : **Mk II, Mk III…** Chacun
 
 ### Reliques
 
-Douze trouvailles uniques, chacune avec un effet. Elles restent jusqu'au prochain prestige : chaque partie est une nouvelle chasse.
+Seize trouvailles uniques, chacune avec un effet. Elles restent jusqu'au prochain prestige : chaque partie est une nouvelle chasse.
 
-- **Sources :** épaves (4 % de chance, 40 % dans un champ de reliques), soute d'un vaisseau amiral abattu (garantie), antiquaire. Une relique en double est revendue.
+- **Sources :** épaves (4 % de chance, 40 % dans un champ de reliques), soute d'un vaisseau amiral abattu (garantie), antiquaire. Les quatre reliques « geek » viennent de leurs événements : serviette (auto-stoppeur, une chance sur deux), disque d'or (sonde), canard (débogueur), dé à vingt faces (20 naturel à la taverne). Une relique en double est revendue.
 
 | Relique | Effet |
 |---|---|
@@ -181,10 +196,14 @@ Douze trouvailles uniques, chacune avec un effet. Elles restent jusqu'au prochai
 | Fourneau nain | fonderie ×2 |
 | Aimant gravitationnel | les mineurs fouillent les épaves 2× plus vite |
 | Horloge figée | production d'absence 90 % au lieu de 60 % |
+| Serviette de voyageur | l'équipage se fatigue 25 % moins |
+| Canard en caoutchouc | réparations ×1,5 |
+| Dé à vingt faces | 5 % des tirs : coup critique ×5 |
+| Disque d'or | récompenses des contrats +25 % |
 
 ### Succès
 
-Trente et un succès **permanents**, conservés au prestige. Chacun donne +2 % de production et de dégâts. Ils portent sur le secteur atteint (5, 10, 15, 20, 30), les pirates abattus (10 à 5 000, au total), les amiraux, les épaves fouillées, les sauts, le minerai extrait (100k à 1G), les prestiges, les reliques réunies dans une partie, le Long-courrier, la refonte Mk II et un équipage de 8.
+Trente-huit succès **permanents**, conservés au prestige. Chacun donne +2 % de production et de dégâts. Ils portent sur le secteur atteint (5, 10, 15, 20, 30), les pirates abattus (10 à 5 000, au total), les amiraux, les épaves fouillées, les sauts, le minerai extrait (100k à 1G), les prestiges, les reliques réunies dans une partie, le Long-courrier, la refonte Mk II et un équipage de 8. Il y a aussi des clins d'œil : plus de 9000⛏, le secteur 42, 1337 pirates. Quatre succès sont secrets : le code Konami, la simulation reprogrammée, le signal des années 80 et la vérité sur le gâteau. Leur description reste cachée tant qu'ils ne sont pas obtenus.
 
 ## Pilote automatique
 
