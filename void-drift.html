@@ -278,7 +278,7 @@ vec4 fireParts(){
       float x = (colI + 0.5 + (r1 - 0.5) * 0.7) * cw
               + sin(uTime * (2.0 + r2 * 3.0) + r1 * 6.28 + age * 5.0) * cw * (0.25 + 0.6 * age);
       float size = s0 * (0.45 + 0.6 * r2) * (1.1 - 0.7 * age);
-      float heat = clamp(pow(1.0 - age, 0.7) * (0.8 + 0.3 * r3) * (0.75 + 0.25 * fI) + 0.12, 0.0, 1.0);
+      float heat = clamp(pow(1.0 - age, 0.6) * (0.85 + 0.3 * r3) * (0.8 + 0.25 * fI) + 0.12, 0.0, 1.0);
       float hs = clamp(heat * 0.65 + size / (s0 * 1.4) * 0.35, 0.0, 0.999);
       float g = ${GOFF.fire2}.0 + floor(hs * ${MSET.fire2.length}.0);
       vec2 gs = vec2(ASP, 1.0) * size;
@@ -289,13 +289,17 @@ vec4 fireParts(){
       vec2 gx = R * DX / gs, gy = R * DY / gs;
       float m = textureGrad(uAtlas, vec2((g + q.x) / NG, q.y), vec2(gx.x / NG, gx.y), vec2(gy.x / NG, gy.y)).r;
       m = smoothstep(0.18, 0.6, m) * smoothstep(1.0, 0.7, age) * smoothstep(0.0, 0.06, age);
-      vec3 c = heat > 0.7 ? mix(vec3(1.0, 0.6, 0.15), vec3(1.0, 0.88, 0.45), (heat - 0.7) / 0.3)
-             : heat > 0.4 ? mix(vec3(0.9, 0.2, 0.05), vec3(1.0, 0.6, 0.15), (heat - 0.4) / 0.3)
+      vec3 c = heat > 0.7 ? mix(vec3(1.0, 0.72, 0.2), vec3(1.0, 0.95, 0.7), smoothstep(0.75, 1.0, heat))
+             : heat > 0.4 ? mix(vec3(0.9, 0.22, 0.05), vec3(1.0, 0.75, 0.25), (heat - 0.4) / 0.3)
              : mix(vec3(0.25, 0.22, 0.22), vec3(0.9, 0.2, 0.05), heat / 0.4);
-      acc += c * m * (0.9 + 0.6 * heat); cov = max(cov, m);
+      acc += c * m * (0.8 + 0.4 * heat); cov = max(cov, m);
     }
   }
-  return vec4(acc / max(1.0, max(acc.r, max(acc.g, acc.b))), cov);   // superpositions additives : on borne sans blanchir la teinte
+  // superpositions additives bornées par le canal le plus fort ; là où beaucoup de chaleur s'empile, le cœur blanchit
+  float mx = max(acc.r, max(acc.g, acc.b));
+  vec3 fc = acc / max(1.0, mx);
+  fc = mix(fc, vec3(1.0, 0.96, 0.78), clamp((mx - 1.5) * 0.15, 0.0, 0.35));
+  return vec4(fc, cov);
 }
 vec4 layer(float h){
   vec2 cs = vec2(ASP, 1.0) * h, uv = UV, bid = floor(UV / cs);
@@ -336,8 +340,9 @@ vec4 layer(float h){
     sc = 0.9 + 0.2 * fire + 0.08 * sin(t * 11.0 + hd * 9.0);
     p += vec2(sin(t * 13.0 + hc * 9.0), cos(t * 9.0 + hd * 7.0)) * cs * 0.05;
     if (uFire > 3.5) { g = fire > 0.7 ? ${RAMP.length}.0 : fire > 0.4 ? 3.0 : 1.0; a = 0.0; }   // jet : | : . le long du panache
-    col = mix(vec3(1.0, 0.25, 0.05), vec3(1.0, 0.92, 0.5), fire * (0.6 + 0.4 * h21(id + floor(t * 10.0))));
-    if (uFire > 3.5) col = mix(uTint, vec3(1.0, 1.0, 0.92), fire * fire * 0.8);
+    col = mix(vec3(1.0, 0.3, 0.05), vec3(1.0, 0.95, 0.75), smoothstep(0.3, 0.95, fire) * (0.7 + 0.3 * h21(id + floor(t * 10.0))));
+    // réacteurs : cœur jaune-blanc près de la tuyère, couleur du réacteur sur les bords et en bout de jet
+    if (uFire > 3.5) col = mix(uTint, vec3(1.0, 0.97, 0.82), smoothstep(0.35, 0.85, fire));
     Lc = 0.6 + fire;
   } else if (EMI > 0.5) {
     // lumières : glyphes qui tournent, pulsent et changent
@@ -397,6 +402,24 @@ void main(){
   // niveau de détail : une case ≈ une case de texte à l'écran, quel que soit le zoom
   float fp = max(max(length(DX), length(DY)), 1e-5); FP = fp;
   JI = abs(determinant(J)) > 1e-12 ? inverse(J) : mat2(0.0);
+  if (uFire > 5.5) {
+    // tir : tête « * » jaune-blanche, corps « | » le long de la trajectoire avec un trait plein au centre,
+    // traînée « : . » de la couleur du tir (uTint)
+    if (AX < 0.5 || FACING < 0.25) discard;
+    float y = UV.y / uFH; if (y < 0.0 || y > 1.0) discard;
+    float cl = uCell.y * fp * 0.9, ci = floor(UV.y / cl);
+    vec2 gs = vec2(ASP, 1.0) * cl, q = vec2(UV.x, UV.y - (ci + 0.5) * cl) / gs + 0.5; q.y = 1.0 - q.y;
+    float yc = (ci + 0.5) * cl / uFH;
+    float gi = ci < 0.5 ? ${GOFF.glow}.0 + 3.0 : yc < 0.5 ? ${RAMP.length}.0 : yc < 0.8 ? 3.0 : 1.0;
+    float m = 0.0;
+    if (all(greaterThanEqual(q, vec2(0.0))) && all(lessThanEqual(q, vec2(1.0))))
+      m = smoothstep(0.18, 0.6, textureGrad(uAtlas, vec2((gi + q.x) / NG, q.y), vec2(DX.x / gs.x / NG, DX.y / gs.y), vec2(DY.x / gs.x / NG, DY.y / gs.y)).r);
+    float core = (1.0 - smoothstep(0.06, 0.16, abs(UV.x) / uFR)) * (1.0 - smoothstep(0.3, 0.85, y));
+    float v = max(m, core);
+    if (v < 0.1) discard;
+    vec3 lc = mix(vec3(1.0, 0.97, 0.85), uTint, smoothstep(0.05, 0.55, y));
+    o = vec4(lc * v * (1.25 - 0.6 * y), 1.0); return;
+  }
   if (uFire > 1.5 && uFire < 3.5) { vec4 f = fireParts(); if (f.a < 0.08 || AX > 1.5 || FACING < 0.2) discard; o = vec4(f.rgb, 1.0); return; }
   float lv = log2(uCell.y * fp) + uSize, l0 = floor(lv), w = smoothstep(0.25, 0.75, lv - l0);
   vec4 A = layer(exp2(l0)), B = w > 0.001 ? layer(exp2(l0 + 1.0)) : vec4(0.0);
@@ -812,6 +835,8 @@ function drawPlumes(withShip) {
   gl.depthMask(false); noOutline = true;
   const one = (pos, ry, r, len, col, k) => { gl.uniform1f(u3.FH, len); gl.uniform1f(u3.FR, r); gl.uniform1f(u3.Fire, 3.5 + k); draw(plumeMesh(r, Math.ceil(len / 8) * 8), pos[0], pos[1], pos[2], ry, col); };
   if (withShip) { const eng = workers('engine'); for (const e of T().engines) one(sw(e.p), shipYaw, e.r * 1.3, 34 + eng * 8 + Math.sin(t * 9) * 3, rgb01(e.col), 0.3 + eng * 0.15); }
+  // tirs : même effet, tête jaune-blanche à l'avant, traînée de la couleur du tir derrière
+  for (const b of bullets) one([b.x, b.y, b.z], Math.atan2(-b.vz, b.vx), b.heavy ? 4 : 3, b.heavy ? 30 : 22, b.f ? [0.35, 0.8, 1] : b.heavy ? [1, 0.25, 0.75] : [1, 0.35, 0.2], 2.5);
   for (const e of enemies) {
     const big = e.type === 'amiral', r = big ? 23 : ETYPE[e.type].eng ?? 11; if (!r) continue;
     one(add([e.x, e.y, e.z], [r * Math.cos(e.ry), 0, -r * Math.sin(e.ry)]), e.ry + Math.PI, big ? 5 : 3, big ? 40 : 22, rgb01(ETYPE[e.type || 'chasseur'].glow), 0.4);
@@ -1739,8 +1764,9 @@ function drawShipFx() {
   });
   if (target && workers('mining') > 0 && Math.random() > 0.1) {
     const a = project(miningW()), b = project([target.x, target.y, target.z]);
-    f2.strokeStyle = 'rgba(255,200,80,.35)'; f2.lineWidth = 5; f2.beginPath(); f2.moveTo(a[0], a[1]); f2.lineTo(b[0], b[1]); f2.stroke();
-    f2.strokeStyle = '#fff2b0'; f2.lineWidth = 1.4; f2.stroke(); glowAt(b[0], b[1], 8, '255,200,90', 0.8);
+    f2.strokeStyle = 'rgba(255,170,50,.45)'; f2.lineWidth = 6; f2.beginPath(); f2.moveTo(a[0], a[1]); f2.lineTo(b[0], b[1]); f2.stroke();
+    f2.strokeStyle = 'rgba(255,225,120,.9)'; f2.lineWidth = 3; f2.stroke();
+    f2.strokeStyle = '#fffbe8'; f2.lineWidth = 1.5; f2.stroke(); glowAt(b[0], b[1], 8, '255,200,90', 0.8);
   }
   // repères au bord de la vue : ce qui approche hors champ
   for (const e of enemies) edgeMark([e.x, e.y, e.z], ETYPE[e.type || 'chasseur'].glow, e.type === 'amiral' ? 9 : e.type === 'drone' ? 4 : ETYPE[e.type].heavy || e.type === 'porte' ? 8 : 6);
@@ -1749,9 +1775,10 @@ function drawShipFx() {
 }
 // effets des objets libres : tirs, lueurs des pirates, épave, particules
 function drawFreeFx() {
-  for (const b of bullets) {
+  if (!matRender()) for (const b of bullets) {   // matériau ASCII : tirs en glyphes (drawPlumes)
     const a = project([b.x, b.y, b.z]), c = project([b.x - b.vx * 0.03, b.y - b.vy * 0.03, b.z - b.vz * 0.03]);
-    f2.strokeStyle = b.f ? '#7ef' : b.heavy ? '#f4c' : '#f65'; f2.lineWidth = b.heavy ? 3.5 : 2; f2.beginPath(); f2.moveTo(a[0], a[1]); f2.lineTo(c[0], c[1]); f2.stroke();
+    f2.strokeStyle = b.f ? '#5cf' : b.heavy ? '#f3b' : '#f53'; f2.lineWidth = b.heavy ? 5 : 3.2; f2.beginPath(); f2.moveTo(a[0], a[1]); f2.lineTo(c[0], c[1]); f2.stroke();
+    f2.strokeStyle = b.f ? '#efffff' : '#fff6d8'; f2.lineWidth = b.heavy ? 2 : 1.3; f2.stroke();   // cœur jaune-blanc
   }
   for (const e of enemies) {
     const big = e.type === 'amiral', r = big ? 23 : ETYPE[e.type].eng ?? 11, a = project(add([e.x, e.y, e.z], [r * Math.cos(e.ry), 0, -r * Math.sin(e.ry)]));
