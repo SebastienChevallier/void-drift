@@ -203,7 +203,7 @@ Seize trouvailles uniques, chacune avec un effet. Elles restent jusqu'au prochai
 
 ### Succès
 
-Trente-huit succès **permanents**, conservés au prestige. Chacun donne +2 % de production et de dégâts. Ils portent sur le secteur atteint (5, 10, 15, 20, 30), les pirates abattus (10 à 5 000, au total), les amiraux, les épaves fouillées, les sauts, le minerai extrait (100k à 1G), les prestiges, les reliques réunies dans une partie, le Long-courrier, la refonte Mk II et un équipage de 8. Il y a aussi des clins d'œil : plus de 9000⛏, le secteur 42, 1337 pirates. Quatre succès sont secrets : le code Konami, la simulation reprogrammée, le signal des années 80 et la vérité sur le gâteau. Leur description reste cachée tant qu'ils ne sont pas obtenus.
+Trente-six succès **permanents**, conservés au prestige. Chacun donne +2 % de production et de dégâts. Ils portent sur le secteur atteint (5, 10, 15, 20, 30), les pirates abattus (10 à 5 000, au total), les amiraux, les épaves fouillées, les sauts, le minerai extrait (100k à 1G), les prestiges, les reliques réunies dans une partie, le Long-courrier, la refonte Mk II et un équipage de 8. Il y a aussi des clins d'œil : plus de 9000⛏, le secteur 42, 1337 pirates. Quatre succès sont secrets : le code Konami, la simulation reprogrammée, le signal des années 80 et la vérité sur le gâteau. Leur description reste cachée tant qu'ils ne sont pas obtenus.
 
 ## Pilote automatique
 
