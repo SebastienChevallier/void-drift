@@ -68,9 +68,17 @@ Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence : un quart de 
 - **Tourelle de base :** sans artilleur, la tourelle tire quand même, lentement (toutes les 2,5 s).
 - **Drones de réparation :** hors combat, la coque remonte seule jusqu'à 80 %, sans coût. Au-delà, il faut la machinerie.
 - **Approche :** dans l'application de bureau, les pirates apparaissent à 450–800 px sur le bureau et approchent à 90 px/s sans tirer, visibles sur le bureau grâce au calque ; ils ne combattent qu'une fois dans la vue du vaisseau. La tourelle ne tire que sur ce qui est en vue.
-- **Vaisseau amiral** (secteurs 4, 8, 12…) : il garde le secteur et mène la prochaine vague, escorté de quelques chasseurs.
-  - 20 PV × secteur (jauge au-dessus de lui), tirs lourds toutes les 4 à 5,5 s ;
-  - à mi-vie, il largue une équipe d'abordage ;
+- **Boss** (secteurs 4, 8, 12…) : il garde le secteur et mène la prochaine vague, escorté de quelques chasseurs. Le boss change à chaque palier, en rotation :
+
+  | Secteur | Boss | PV (× secteur) | Particularité | Modèle |
+  |---|---|---|---|---|
+  | 4, 24… | **Vaisseau amiral** | 20 | tirs lourds ; à mi-vie, largue une équipe d'abordage | flèche rouge, deux ailerons, trois tuyères |
+  | 8, 28… | **Reine-ruche** | 24 | pond 2 guêpes toutes les 7 s (6 au plus) ; se régénère lentement si on cesse de la toucher | abdomen violet aux sacs d'œufs verts lumineux, couronne de pointes, gueule rouge, pattes |
+  | 12, 32… | **Forteresse orbitale** | 26 | blindée (60 % des dégâts) ; bouclier de 6 charges ; rafales de 4 ; tourne sur elle-même | anneau de 12 modules, noyau bleu brillant, 4 tours à canons |
+  | 16, 36… | **Cathédrale de guerre** | 28 | bordées de 5 tirs lourds ; à mi-vie, largue une équipe d'abordage | nef noire et or, flèches gothiques, rangées de vitraux rouges, éperon à crâne |
+  | 20, 40… | **Léviathan** | 32 | tirs lourds renforcés (×1,4) ; se régénère lentement | serpent de sept anneaux bleus à ventre clair, nageoires et lignes cyan, mâchoire à crocs |
+
+  - la jauge de vie est sous son nom ;
   - tant qu'il n'est pas abattu, il revient à chaque vague du secteur (et à chaque retour dans ce secteur après un repli) ;
   - abattu : ferraille ×8, 5 + secteur pièces, gros bonus de moral.
   - En simulation au secteur 4 (vaisseau tier 2, 5 membres) : canons niv. 3, combat serré ; niv. 4, victoire avec la moitié de la coque ; niv. 6, en 30 à 50 s.
@@ -107,6 +115,7 @@ Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence : un quart de 
     - la frégate est une coque hexagonale blanche et bleu canard, avec un émetteur à anneau cyan.
 
     Leur zone de tir et de clic suit leur taille : le drone est petit, le porte-drones et le croiseur sont grands.
+  - **Lisibilité :** tous les ennemis sont dessinés 1,6 fois plus grands que leur plan, avec une légère luminosité propre pour se détacher du fond. Une **étiquette** à leur nom, dans la couleur de leur lueur, s'affiche sous chacun d'eux (en gras et en majuscules pour un boss), ainsi que sous le visiteur d'une rencontre. Désactivable dans FX › Étiquettes.
 - **Un tir qui touche** consomme d'abord une charge de bouclier, sinon peut être esquivé par le pilote. Sinon il abîme la coque **et une salle précise** : risque d'**incendie**, de **brèche** et de blessés.
 - **Incendie :** il grandit, abîme la salle, la coque et les occupants, et peut se propager à la salle voisine. Il s'éteint seul quand la salle est détruite (plus rien à brûler).
 - **Brèche :** elle vide l'oxygène et blesse les occupants, mais le vide éteint le feu. Elle se colmate seule en 2 minutes environ ; l'équipage va beaucoup plus vite.
