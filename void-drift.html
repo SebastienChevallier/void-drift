@@ -263,12 +263,12 @@ vec4 layer(float h){
   float detail = clamp(length(GL) * h * 3.0, 0.0, 1.0);
   if (fire > 0.05) {}
   else if (h21(P + seedA) < 0.16 * (1.0 - detail) && EMI < 0.5) { cs *= 2.0; id = P + 1000.0; }
-  else if (h21(id * 1.37 + seedA) < 0.07 + 0.45 * detail) { cs *= 0.5; id = floor(uv / cs) + 2000.0; }
+  else if (h21(id * 1.37 + seedA) < 0.04 + 0.25 * detail) { cs *= 0.5; id = floor(uv / cs) + 2000.0; }
   vec2 ctr = (floor(uv / cs) + 0.5) * cs, p = uv - ctr;
   float hc = h21(id + seedA), hd = h21(id * 2.1 + seedA + 5.0);
   float Lc = clamp(L + dot(GL, ctr - UV), 0.0, 2.0);   // éclairage au centre de SA case
   vec3 col = LIT;
-  float g, a = 0.0, sc = 0.82 + 0.18 * hd;
+  float g, a = 0.0, sc = 1.12 + 0.1 * hd;
   if (FACING < 0.28 && EMI < 0.5 && fire < 0.05) {
     // silhouette : trait le long du bord (l'axe le moins écrasé de la face)
     g = ${RAMP.length}.0 + (CMPX > 0.5 ? 0.0 : 2.0); sc = 1.0;
@@ -297,7 +297,7 @@ vec4 layer(float h){
       vec3 q = abs(fract(vO / 9.0) - 0.5);
       float seam = step(0.44, max(q.x, q.z)) * step(abs(N.y), 0.9) + step(0.45, max(q.x, q.z)) * step(0.9, abs(N.y));
       k = clamp(k + (hc - 0.5) * 0.14 - seam * 0.3, 0.0, 0.999);
-      g = ${GOFF.hull}.0 + max(1.0, floor(k * ${MSET.hull.length}.0));
+      g = ${GOFF.hull}.0 + max(2.0, floor(k * ${MSET.hull.length}.0));
       if (hd > 0.88) a = 1.5708 * floor(hd * 40.0);
     }
     if (abs(sin(a)) > 0.01) sc *= ASP;   // un glyphe tourné doit tenir dans sa case
@@ -307,7 +307,7 @@ vec4 layer(float h){
   if (uMode > 0.5 && uMode < 1.5) tint = vec3(0.35, 1.0, 0.55);
   else if (uMode > 1.5 && uMode < 2.5) tint = vec3(1.0, 0.7, 0.25);
   else if (uMode > 2.5) tint = vec3(0.92);
-  return vec4(tint * clamp(0.35 + Lc * 1.6, 0.0, 1.0) * m, m);
+  return vec4(tint * clamp(0.55 + Lc * 1.5, 0.0, 1.0) * m, m);
 }
 void main(){
   vec3 n = normalize(vN); N = n;
@@ -331,13 +331,13 @@ void main(){
   CMPX = step(length(vec2(DX.y, DY.y)), length(vec2(DX.x, DY.x)));   // 1 : u plus écrasé que v (bord vertical)
   // niveau de détail : une case ≈ une case de texte à l'écran, quel que soit le zoom
   float fp = max(max(length(DX), length(DY)), 1e-5);
-  float lv = log2(uCell.y * fp) + 0.55, l0 = floor(lv), w = smoothstep(0.25, 0.75, lv - l0);
+  float lv = log2(uCell.y * fp) + 0.2, l0 = floor(lv), w = smoothstep(0.25, 0.75, lv - l0);
   vec4 A = layer(exp2(l0)), B = w > 0.001 ? layer(exp2(l0 + 1.0)) : vec4(0.0);
   vec4 g = mix(A, B, w);
   if (uFire > 1.5) { if (g.a < 0.15 || FACING < 0.3 || (uFire > 3.5 ? AX < 0.5 : AX > 1.5)) discard; o = vec4(g.rgb * 1.2, 1.0); return; }
   vec3 tint = uMode > 0.5 ? vec3(L) * (uMode < 1.5 ? vec3(0.35, 1.0, 0.55) : uMode < 2.5 ? vec3(1.0, 0.7, 0.25) : vec3(0.92)) : LIT;
   // fond sombre de la couleur de la surface : le modèle reste plein entre les glyphes
-  o = vec4(g.rgb + tint * 0.16 * (1.0 - g.a * 0.5), 1.0);
+  o = vec4(g.rgb + tint * 0.2 * (1.0 - g.a * 0.5), 1.0);
 }`);
 const L3 = { aP: gl.getAttribLocation(P3, 'aP'), aN: gl.getAttribLocation(P3, 'aN'), aC: gl.getAttribLocation(P3, 'aC'), aE: gl.getAttribLocation(P3, 'aE') };
 const U3 = n => gl.getUniformLocation(P3, n);
@@ -492,7 +492,7 @@ function mkTex(unit, src, mip) {
 // atlas de glyphes
 const atlas = document.createElement('canvas'); atlas.width = 30 * GLYPHS.length; atlas.height = 50;
 { const a = atlas.getContext('2d'); a.fillStyle = '#000'; a.fillRect(0, 0, atlas.width, 50);
-  a.fillStyle = '#fff'; a.font = 'bold 44px Consolas, monospace'; a.textAlign = 'center'; a.textBaseline = 'middle';
+  a.fillStyle = '#fff'; a.font = 'bold 50px Consolas, monospace'; a.textAlign = 'center'; a.textBaseline = 'middle';
   [...GLYPHS].forEach((ch, i) => a.fillText(ch, i * 30 + 15, 27)); }
 // rendu 3D hors écran
 const fboTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fboTex);
