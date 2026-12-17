@@ -67,7 +67,7 @@ Le vaisseau a aussi de la **coque** ◈ (à 0, retraite d'urgence : un quart de 
 - **Vagues pirates** toutes les 80 à 120 s (minuterie ⚠ dans la barre), la première après 150 s. Leur taille augmente avec le secteur : 1 ou 2 chasseurs au secteur 1.
 - **Tourelle de base :** sans artilleur, la tourelle tire quand même, lentement (toutes les 2,5 s).
 - **Drones de réparation :** hors combat, la coque remonte seule jusqu'à 80 %, sans coût. Au-delà, il faut la machinerie.
-- **Approche :** dans l'application de bureau, les pirates apparaissent à 450–800 px sur le bureau et approchent à 90 px/s sans tirer, visibles sur le bureau grâce au calque ; ils ne combattent qu'une fois dans la vue du vaisseau. La tourelle ne tire que sur ce qui est en vue.
+- **Approche :** dans l'application de bureau, les pirates apparaissent à 450–800 px sur le bureau et approchent à 90 px/s sans tirer, chacun dans sa propre fenêtre qui le suit ; ils ne combattent qu'une fois dans la vue du vaisseau. La tourelle ne tire que sur ce qui est en vue.
 - **Boss** (secteurs 4, 8, 12…) : il garde le secteur et mène la prochaine vague, escorté de quelques chasseurs. Le boss change à chaque palier, en rotation :
 
   | Secteur | Boss | PV (× secteur) | Particularité | Modèle |

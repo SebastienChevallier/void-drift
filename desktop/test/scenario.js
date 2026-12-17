@@ -1,6 +1,6 @@
 // Scénario de test de bout en bout, exécuté dans le processus principal (VD_MAINJS).
 // Il pilote le jeu comme un joueur (fenêtres déplacées, clics simulés) et capture l'écran entier,
-// icônes du bureau comprises, avec desktopCapturer. Sorties dans VD_OUT : captures PNG et log.txt.
+// fenêtres des objets comprises, avec desktopCapturer. Sorties dans VD_OUT : captures PNG et log.txt.
 // VD_SCENE = 'space' (fond espace, par défaut) ou 'clear' (fond transparent).
 const { desktopCapturer } = require('electron');
 const fs = require('fs'), path = require('path');
@@ -28,24 +28,12 @@ module.exports = async ctx => {
     fs.writeFileSync(path.join(out, f), src[0].thumbnail.toPNG()); log('capture', f);
   };
   const ship = ctx.ship(), js = c => ship.webContents.executeJavaScript(c);
-  const state = () => js(`JSON.stringify({ yaw: +(shipYaw * 57.3).toFixed(0), enemies: enemies.map(e => e.type + (e.far ? '(loin)' : '')), wreck: !!wreck, hull: Math.round(S.hull), ovWanted, clear: isClear() })`);
+  const state = () => js(`JSON.stringify({ yaw: +(shipYaw * 57.3).toFixed(0), enemies: enemies.map(e => e.type + (e.far ? '(loin)' : '')), wreck: !!wreck, hull: Math.round(S.hull), suivi: S.fx.suivi, clear: isClear() })`);
   try {
     const d = screen.getPrimaryDisplay();
     log('écran', d.size, 'échelle', d.scaleFactor, 'zone', d.workArea);
     await wait(6000);
-    log('fonds', [...ctx.backs.values()].map(w => ({ attaché: !!w.attached, visible: w.isVisible() })), 'calques', [...ctx.overlays.values()].map(w => w.getBounds()));
-    for (const w of ctx.backs.values()) {
-      const vis = await w.webContents.executeJavaScript('document.visibilityState').catch(e => 'erreur ' + e.message);
-      const img = await w.webContents.capturePage().catch(() => null);
-      let lum = -1;
-      if (img && !img.isEmpty()) {
-        const b = img.toBitmap(); let n = 0, sum = 0;
-        for (let i = 0; i < b.length; i += 4 * 37) { sum += b[i] + b[i + 1] + b[i + 2]; n++; }
-        lum = Math.round(sum / n / 3 * 10) / 10;
-        fs.writeFileSync(path.join(out, `${scene}-00-page-du-fond.png`), img.toPNG());
-      }
-      log('page du fond', { visibilité: vis, luminosité: lum });
-    }
+    log('fenêtres des objets', ctx.ents.size, 'en réserve', ctx.entPool.length);
     log('état', await state());
     await shot('demarrage');
 
@@ -54,25 +42,17 @@ module.exports = async ctx => {
     await wait(2200); log('état', await state()); await shot('pirates-en-approche');
     await wait(1800); await shot('pirates-plus-pres');
 
-    // clic sur un pirate directement sur le bureau, à travers le calque
-    // un pirate hors des fenêtres du jeu : un clic sur une fenêtre ne passe pas par le calque
-    const rects = () => [ctx.ship(), ctx.plan(), ...ctx.views].filter(w => w && !w.isDestroyed() && w.isVisible()).map(w => w.getBounds());
-    const where = async () => JSON.parse(await js(`(() => { const R = ${JSON.stringify(rects())}, m = 25;
-      const pts = enemies.map(e => { const q = project([e.x, e.y, e.z]); return [camX + q[0], camY + q[1]]; });
-      const ok = p => !R.some(r => p[0] > r.x - m && p[0] < r.x + r.width + m && p[1] > r.y - m && p[1] < r.y + r.height + m);
-      return JSON.stringify(pts.find(ok) || pts[0] || null); })()`));
-    const ov = [...ctx.overlays.values()][0];
-    let tgt = await where();
-    if (tgt && ov) {
-      const b = ov.getBounds();
-      ov.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(tgt[0] - b.x), y: Math.round(tgt[1] - b.y) }); await wait(300);
-      tgt = await where();   // le pirate a avancé pendant le survol
-      const x = Math.round(tgt[0] - b.x), y = Math.round(tgt[1] - b.y);
+    // fenêtres des objets : une par pirate, épave ou astéroïde hors des fenêtres du jeu, centrée sur lui
+    log('fenêtres des objets', [...ctx.ents].map(([id, e]) => ({ id, fermeture: e.closing, b: e.w.getBounds() })));
+    // clic au centre de la fenêtre d'un pirate : la fenêtre du vaisseau tire dessus
+    const ent = [...ctx.ents].find(([id, e]) => id[0] === 'e' && !e.closing && e.k >= 1);
+    if (ent) {
+      const w = ent[1].w, b = w.getBounds(), x = Math.round(b.width / 2), y = Math.round(19 + (b.height - 19) / 2);
       const before = await js('bullets.filter(b => b.f).length');
-      ov.webContents.sendInputEvent({ type: 'mouseMove', x, y });
-      ov.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
-      ov.webContents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 }); await wait(150);
-      log('clic sur un pirate du calque', { x: tgt[0], y: tgt[1], tirsAvant: before, tirsApres: await js('bullets.filter(b => b.f).length'), recharge: await js('+manualCd.toFixed(2)') });
+      w.webContents.sendInputEvent({ type: 'mouseMove', x, y });
+      w.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+      w.webContents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 }); await wait(150);
+      log('clic dans la fenêtre d\'un pirate', { id: ent[0], tirsAvant: before, tirsApres: await js('bullets.filter(b => b.f).length'), recharge: await js('+manualCd.toFixed(2)') });
     }
     await wait(5000); await shot('combat');
 

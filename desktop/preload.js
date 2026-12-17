@@ -1,7 +1,7 @@
 // Pont minimal entre la page du jeu et le processus principal.
-// Page -> principal : 'overlay' (calque voulu ou non), 'clear' (fond transparent, relance), 'shake' (secousse),
-//                     'mouse' (le calque survole un objet cliquable).
-// Principal -> page : 'rects' (rectangles des fenêtres du jeu, pour le calque).
+// Page -> principal : 'ents' (objets à suivre, chacun dans sa fenêtre), 'clear' (fond transparent, relance),
+//                     'shake' (secousse), 'resize' (poignées de redimensionnement).
+// Principal -> page : 'title' (titre et couleur d'une fenêtre d'objet).
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('vd', {
   send: (ch, data) => ipcRenderer.send('vd', ch, data),
