@@ -1,6 +1,6 @@
 // Scénario de test de bout en bout, exécuté dans le processus principal (VD_MAINJS).
 // Il pilote le jeu comme un joueur (fenêtres déplacées, clics simulés) et capture l'écran entier,
-// fenêtres des objets comprises, avec desktopCapturer. Sorties dans VD_OUT : captures PNG et log.txt.
+// calque et fausses fenêtres compris, avec desktopCapturer. Sorties dans VD_OUT : captures PNG et log.txt.
 // VD_SCENE = 'space' (fond espace, par défaut) ou 'clear' (fond transparent).
 const { desktopCapturer } = require('electron');
 const fs = require('fs'), path = require('path');
@@ -28,31 +28,35 @@ module.exports = async ctx => {
     fs.writeFileSync(path.join(out, f), src[0].thumbnail.toPNG()); log('capture', f);
   };
   const ship = ctx.ship(), js = c => ship.webContents.executeJavaScript(c);
-  const state = () => js(`JSON.stringify({ yaw: +(shipYaw * 57.3).toFixed(0), enemies: enemies.map(e => e.type + (e.far ? '(loin)' : '')), wreck: !!wreck, hull: Math.round(S.hull), suivi: S.fx.suivi, clear: isClear() })`);
+  const state = () => js(`JSON.stringify({ yaw: +(shipYaw * 57.3).toFixed(0), enemies: enemies.map(e => e.type + (e.far ? '(loin)' : '')), wreck: !!wreck, hull: Math.round(S.hull), ovWanted, clear: isClear() })`);
   try {
     const d = screen.getPrimaryDisplay();
     log('écran', d.size, 'échelle', d.scaleFactor, 'zone', d.workArea);
     await wait(6000);
-    log('fenêtres des objets', ctx.ents.size, 'en réserve', ctx.entPool.length);
+    log('calques', [...ctx.overlays.values()].map(w => w.getBounds()));
     log('état', await state());
     await shot('demarrage');
 
     // pirates et épave qui arrivent de loin sur le bureau
     await js(`saveT = 1e9; S.sector = 3; spawnWave(); wreckT = 0; 'ok'`);
     await wait(2200); log('état', await state()); await shot('pirates-en-approche');
+    { const ov0 = [...ctx.overlays.values()][0]; if (ov0) log('fausses fenêtres', await ov0.webContents.executeJavaScript('JSON.stringify([...fwins].map(([id, f]) => [id, f.title, f.r]))')); }
     await wait(1800); await shot('pirates-plus-pres');
 
-    // fenêtres des objets : une par pirate, épave ou astéroïde hors des fenêtres du jeu, centrée sur lui
-    log('fenêtres des objets', [...ctx.ents].map(([id, e]) => ({ id, fermeture: e.closing, b: e.w.getBounds() })));
-    // clic au centre de la fenêtre d'un pirate : la fenêtre du vaisseau tire dessus
-    const ent = [...ctx.ents].find(([id, e]) => id[0] === 'e' && !e.closing && e.k >= 1);
-    if (ent) {
-      const w = ent[1].w, b = w.getBounds(), x = Math.round(b.width / 2), y = Math.round(19 + (b.height - 19) / 2);
-      const before = await js('bullets.filter(b => b.f).length');
-      w.webContents.sendInputEvent({ type: 'mouseMove', x, y });
-      w.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
-      w.webContents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 }); await wait(150);
-      log('clic dans la fenêtre d\'un pirate', { id: ent[0], tirsAvant: before, tirsApres: await js('bullets.filter(b => b.f).length'), recharge: await js('+manualCd.toFixed(2)') });
+    // clic au centre de la fausse fenêtre d'un pirate, sur le calque : la fenêtre du vaisseau tire dessus
+    const ov = [...ctx.overlays.values()][0];
+    if (ov) {
+      const oj = c => ov.webContents.executeJavaScript(c);
+      // position lue et clic envoyé aussitôt : le pirate avance pendant les allers-retours
+      const tgt = JSON.parse(await oj(`(() => { const f = [...fwins].find(([id, f]) => id[0] === 'e' && f.k >= 1 && !f.closing); if (!f) return 'null';
+        const e = enemies.find(x => 'e' + x.id === f[0]), q = project([e.x, e.y, e.z]); return JSON.stringify([f[0], Math.round(q[0]), Math.round(q[1])]); })()`));
+      if (tgt) {
+        const before = await js('bullets.filter(b => b.f).length'), [id, x, y] = tgt;
+        ov.webContents.sendInputEvent({ type: 'mouseMove', x, y });
+        ov.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+        ov.webContents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 }); await wait(150);
+        log('clic dans la fausse fenêtre d\'un pirate', { id, x, y, tirsAvant: before, tirsApres: await js('bullets.filter(b => b.f).length'), recharge: await js('+manualCd.toFixed(2)'), capte: await oj('ovHover') });
+      } else log('aucune fausse fenêtre de pirate ouverte');
     }
     await wait(5000); await shot('combat');
 

@@ -47,7 +47,7 @@ Ouvre simplement `void-drift.html` dans Chrome ou Edge. Le jeu tourne alors dans
 ### Le bureau comme terrain de jeu
 
 - **Déplacer la fenêtre du vaisseau** le fait pivoter dans la direction du mouvement ; l'espace défile alors à l'opposé. Immobile quelques secondes, il revient à son cap de repos.
-- **Une fenêtre par objet** : hors des fenêtres du jeu, le bureau reste vide. Chaque pirate, boss, visiteur, astéroïde ou épave a sa propre petite fenêtre (titre ASCII à sa couleur), qui **s'ouvre quand il apparaît, le suit sur le bureau et se ferme quand il disparaît** (ou quand il entre dans la fenêtre du vaisseau). Chacune est une caméra sur le même espace : on y voit le fond et les tirs qui la traversent, et on peut cliquer dedans pour tirer, miner ou fouiller. Un furtif camouflé n'a pas de fenêtre. Réglage FX › Suivi : fenêtres ou seulement les repères au bord de la fenêtre du vaisseau.
+- **Fausses fenêtres** : hors des fenêtres du jeu, le bureau reste le tien. Un **calque** transparent unique (une caméra cachée par écran, juste au-dessus du fond d'écran, sous les fenêtres du jeu) ne montre l'espace qu'à l'intérieur de fausses fenêtres qu'il dessine lui-même : une par pirate, boss, visiteur, astéroïde ou épave, avec un titre à sa couleur. Elle **s'ouvre quand l'objet apparaît** (une ligne qui s'élargit, puis se déplie), **reste centrée sur lui** pendant qu'il vole sur le bureau, et **se referme quand il disparaît** ou entre dans la fenêtre du vaisseau. On y voit le fond et les tirs qui passent ; on clique dedans pour tirer, miner ou fouiller, et partout ailleurs les clics vont au bureau. Un furtif camouflé n'a pas de fenêtre. Des repères clignotent aussi au bord de la fenêtre du vaisseau. Réglage FX › Suivi : fenêtres ou seulement les repères.
 - **Secousse** (FX › Secousse : aucune, légère, forte) : la fenêtre du vaisseau tremble sur le bureau quand il encaisse un tir (plus fort pour un tir lourd), lors d'un abordage, d'un saut, d'une refonte, de la destruction d'un amiral ou de la coque. Elle revient ensuite exactement à sa place ; l'attraper pendant une secousse l'arrête.
 - **Redimensionner** : tire le bord droit, le bord bas ou le coin ◢ de la fenêtre du vaisseau ou d'une caméra (aussi en fond transparent).
 - **Fond transparent** (FX › Fond) : l'espace disparaît et le vaisseau flotte directement sur ton fond d'écran. Le jeu se relance pour l'appliquer.
@@ -92,8 +92,8 @@ docs/
 - Win+D (« afficher le bureau ») masque aussi les fenêtres du jeu.
 - Cliquer sur une fenêtre la fait passer au premier plan une fraction de seconde, puis elle redescend au niveau du bureau.
 - En fond transparent, les zones vides de la fenêtre interceptent quand même les clics (on ne clique pas « à travers » sur le bureau).
-- Le fond « espace » n'est dessiné que dans les fenêtres du jeu : le reste du bureau garde ton fond d'écran et tes icônes.
-- Les fenêtres des objets sont au-dessus des icônes, sous le vaisseau et les caméras, au-dessus du plan. 14 au plus à la fois (boss et visiteurs d'abord, astéroïdes en dernier).
-- Fond transparent et fenêtres des objets n'ont été testés que sous Linux (rendu logiciel), pas encore sur un vrai bureau Windows.
+- Le fond « espace » n'est dessiné que dans les fenêtres du jeu et les fausses fenêtres : le reste du bureau garde ton fond d'écran et tes icônes.
+- Le calque est au-dessus des icônes, mais n'est visible et ne capte la souris que dans ses fausses fenêtres (24 au plus). Il ne dessine rien quand il n'y en a aucune.
+- Les fausses fenêtres n'ont été testées que sous Linux (rendu logiciel), pas encore sur un vrai bureau Windows.
 - Le niveau bureau repose sur l'API Windows. Sur macOS et Linux, les fenêtres se comportent comme des fenêtres normales.
 - L'équilibrage est réglé en simulation accélérée (voir docs/GAMEPLAY.md), pas encore sur de vraies parties.

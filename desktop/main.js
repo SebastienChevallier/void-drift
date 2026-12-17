@@ -2,8 +2,8 @@
 // - Fenêtre « vaisseau » : fait tourner la partie ; la déplacer déplace le vaisseau.
 // - Fenêtres « caméra » : d'autres vues sur le même espace (icône de la zone de notification
 //   ou onglet NAV > Nouvelle caméra).
-// - Fenêtres « objet » : hors des fenêtres du jeu, le bureau reste vide. Chaque pirate, visiteur, astéroïde ou épave
-//   a sa propre petite fenêtre, ouverte à son apparition, qui le suit et se ferme à sa disparition.
+// - Calque : une fenêtre transparente par écran, caméra cachée qui ne montre l'espace que dans de fausses fenêtres,
+//   une par objet hors des fenêtres du jeu ; ailleurs, le bureau reste visible et reçoit les clics.
 // Les fenêtres vivent au niveau du bureau : juste au-dessus du fond d'écran, sous les applications.
 const { app, BrowserWindow, Tray, Menu, screen, nativeImage, powerMonitor, ipcMain } = require('electron');
 const path = require('path');
@@ -16,11 +16,10 @@ const LAYOUT = () => path.join(app.getPath('userData'), 'layout.json');
 const BAR = 19;
 let ship = null, plan = null, tray = null;
 const views = new Set();
-// fenêtres des objets : id de l'objet -> { w, o (cible), k (ouverture 0..1), closing }
-const ents = new Map();
-const entPool = [];   // fenêtres d'objet déjà chargées, cachées, prêtes à servir
-let quitting = false;
-app.on('before-quit', () => { quitting = true; });
+// calques du bureau : une fenêtre transparente par écran, sous les fenêtres du jeu, traversée par les clics.
+// Une seule caméra cachée : elle ne montre l'espace que dans de fausses fenêtres (une par objet), dessinées par la page.
+const overlays = new Map();   // id de l'écran -> fenêtre
+let overlayOn = true;
 let CLEAR = false;   // fond transparent : lu dans les préférences au démarrage
 
 // Dossier de données fixe (sauvegarde, disposition), identique en développement et une fois installé.
@@ -30,7 +29,7 @@ app.setPath('userData', path.join(app.getPath('appData'), 'void-drift'));
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 app.on('second-instance', () => allWindows().forEach(w => { w.showInactive(); toDesk(w); }));
 const allWindows = () => [ship, plan, ...views].filter(w => w && !w.isDestroyed());
-const entWins = () => [...ents.values()].map(e => e.w).filter(w => !w.isDestroyed());
+const liveOverlays = () => [...overlays.values()].filter(w => !w.isDestroyed());
 
 // La partie continue même quand une application recouvre entièrement la fenêtre.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
@@ -60,16 +59,18 @@ if (process.platform === 'win32') {
       // SetWindowPos place la fenêtre juste SOUS « after » : donc juste au-dessus du fond d'écran
       SetWindowPos(me, above, 0, 0, 0, 0, SWP);
     };
-    // chaque fenêtre passe juste au-dessus du fond d'écran (la dernière replacée est la plus basse) ;
-    // ordre final, de haut en bas : vaisseau, caméras, objets, plan (les objets ne se cachent pas sous le plan)
-    const under = o => { if (o && !o.isDestroyed() && o.isVisible()) rawDesk(o); };
+    // chaque fenêtre passe juste au-dessus du fond d'écran ; les calques sont replacés en dernier,
+    // donc tout en bas : les fenêtres du jeu restent au-dessus d'eux
+    // ordre final, de haut en bas : fenêtres du jeu, calques
     toDesk = w => {
       if (!w || w.isDestroyed()) return;
       rawDesk(w);
-      if (w === ship) views.forEach(under);
-      if (!w.isEnt) entWins().forEach(under);
-      if (w !== plan) under(plan);
+      if (liveOverlays().includes(w)) return;
+      // le vaisseau reste au-dessus du plan et des vues qu'il chevauche
+      if (w === ship) [plan, ...views].forEach(o => { if (o && !o.isDestroyed() && o.isVisible()) rawDesk(o); });
+      liveOverlays().forEach(rawDesk);
     };
+
   } catch (e) { console.error('Niveau bureau indisponible :', e.message); }
 }
 
@@ -143,89 +144,43 @@ function makeWindow(kind, bounds) {
   }
   return w;
 }
-// ---------- Fenêtres des objets ----------
-// La fenêtre du vaisseau envoie (canal 'ents', 30 fois/s) la liste des objets avec leur position sur le bureau.
-// Chaque fenêtre d'objet est une caméra comme les autres (?view=1&ent=1) : centrée sur son objet, elle montre
-// le même espace, donc aussi le fond et les tirs qui la traversent. Pas de fenêtre pour un objet déjà visible
-// dans la fenêtre du vaisseau ou une caméra, ni hors des écrans.
-const ENTMAX = 14, POOL = 3, OPEN_S = 0.18;
-function makeEntWin() {
+// ---------- Calques du bureau ----------
+function makeOverlay(d) {
   const w = new BrowserWindow({
-    width: 160, height: 120, frame: false, resizable: false, movable: false, skipTaskbar: true, focusable: false,
+    ...d.bounds, frame: false, resizable: false, movable: false, skipTaskbar: true, focusable: false,
     maximizable: false, minimizable: false, fullscreenable: false, show: false, hasShadow: false,
-    transparent: CLEAR, backgroundColor: CLEAR ? '#00000000' : '#000000', title: 'VOID//DRIFT · objet',
+    transparent: true, backgroundColor: '#00000000', title: 'VOID//DRIFT · calque',
     webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') },
   });
-  w.isEnt = true;
-  w.loadFile(GAME, { query: CLEAR ? { view: '1', ent: '1', clear: '1' } : { view: '1', ent: '1' } });
+  w.setIgnoreMouseEvents(true, { forward: true });   // les clics vont au bureau, sauf sur un objet du jeu
+  // le calque est toujours transparent : il peint lui-même l'espace (ou pas, en fond transparent) dans ses fausses fenêtres
+  w.loadFile(GAME, { query: { view: '1', overlay: '1', clear: '1' } });
+  w.once('ready-to-show', () => { w.showInactive(); toDesk(w); sendRects(true); });
   w.webContents.on('render-process-gone', () => { if (!w.isDestroyed()) setTimeout(() => w.reload(), 1000); });
-  w.on('closed', () => {
-    const i = entPool.indexOf(w); if (i >= 0) entPool.splice(i, 1);
-    for (const [k, e] of ents) if (e.w === w) ents.delete(k);
-  });
+  w.on('closed', () => { for (const [k, o] of overlays) if (o === w) overlays.delete(k); });
   return w;
 }
-function refillPool() {
-  if (quitting) return;
-  while (entPool.length < POOL) entPool.push(makeEntWin());
+// un calque par écran, recréés quand les écrans changent
+function syncOverlays() {
+  const ds = overlayOn ? screen.getAllDisplays() : [];
+  const ids = new Set(ds.map(d => String(d.id)));
+  for (const [k, w] of overlays) {
+    const d = ds.find(x => String(x.id) === k);
+    if (!d || w.isDestroyed()) { overlays.delete(k); if (!w.isDestroyed()) w.destroy(); }
+    else w.setBounds(d.bounds);
+  }
+  for (const d of ds) if (!overlays.has(String(d.id))) overlays.set(String(d.id), makeOverlay(d));
 }
-// rectangle complet d'une fenêtre d'objet (titre compris), centré sur l'objet
-const entFull = o => ({ x: Math.round(o.x - o.w / 2), y: Math.round(o.y - o.h / 2 - BAR), width: o.w, height: o.h + BAR });
-function syncEnts(list) {
-  if (!Array.isArray(list)) return;
-  const R = [ship, ...views].filter(w => w && !w.isDestroyed() && w.isVisible() && !w.isMinimized())
-    .map(w => w === ship && shakeJob ? { ...w.getBounds(), x: shakeJob.base[0], y: shakeJob.base[1] } : w.getBounds());
-  const ds = screen.getAllDisplays().map(d => d.bounds);
-  const want = new Map();
-  for (const o of list.slice().sort((a, b) => a.pri - b.pri)) {
-    if (want.size >= ENTMAX) break;
-    if (![o.x, o.y, o.w, o.h].every(Number.isFinite) || typeof o.id !== 'string') continue;
-    o.w = Math.max(60, Math.min(420, o.w)); o.h = Math.max(40, Math.min(420, o.h));
-    // marge : une fenêtre ouverte ne se referme qu'une fois l'objet bien entré dans une fenêtre du jeu
-    const e = ents.get(o.id), m = e && !e.closing ? -24 : 0;
-    if (R.some(r => o.x > r.x - m && o.x < r.x + r.width + m && o.y > r.y - m && o.y < r.y + r.height + m)) continue;
-    if (!ds.some(r => o.x >= r.x && o.x < r.x + r.width && o.y >= r.y && o.y < r.y + r.height)) continue;
-    want.set(o.id, o);
-  }
-  for (const [id, e] of ents) if (!want.has(id)) e.closing = true;
-  for (const [id, o] of want) {
-    let e = ents.get(id);
-    if (!e) {
-      const w = entPool.shift() || makeEntWin();
-      e = { w, o, k: 0, closing: false, cur: entFull(o), title: '' };
-      ents.set(id, e);
-      setTimeout(refillPool, 400);
-    }
-    e.o = o; e.closing = false;
-    if (e.title !== o.title + o.col && !e.w.isDestroyed()) { e.title = o.title + o.col; e.w.webContents.send('vd', 'title', { t: o.title, col: o.col }); }
-  }
-  if (!entTimer && ents.size) { entLast = Date.now(); entTimer = setInterval(animEnts, 16); }
-}
-// ouverture (la fenêtre s'élargit puis se déplie), suivi de l'objet, fermeture (l'inverse)
-let entTimer = 0, entLast = 0;
-const ease = x => x <= 0 ? 0 : x >= 1 ? 1 : 1 - (1 - x) ** 3;
-function animEnts() {
-  const now = Date.now(), dt = Math.min(0.1, (now - entLast) / 1000); entLast = now;
-  for (const [id, e] of ents) {
-    const w = e.w;
-    if (w.isDestroyed()) { ents.delete(id); continue; }
-    e.k = Math.max(0, Math.min(1, e.k + (e.closing ? -dt : dt) / OPEN_S));
-    if (e.closing && e.k <= 0) {
-      ents.delete(id);
-      if (entPool.length < POOL) { w.hide(); entPool.push(w); } else w.destroy();
-      continue;
-    }
-    // suivi lissé : les positions arrivent 30 fois/s, la fenêtre bouge à chaque image
-    const f = entFull(e.o), c = e.cur, a = Math.min(1, dt * 18);
-    for (const k of ['x', 'y', 'width', 'height']) c[k] += (f[k] - c[k]) * a;
-    const kw = ease(e.k * 2), kh = ease(e.k * 2 - 0.6);   // d'abord une ligne qui s'élargit, puis la hauteur
-    const width = Math.max(24, Math.round(c.width * kw)), height = e.k < 0.3 ? 3 : Math.round(BAR + (c.height - BAR) * kh);
-    const b = { x: Math.round(c.x + (c.width - width) / 2), y: Math.round(c.y + (c.height - height) / 2), width, height };
-    const o = e.last;
-    if (!o || o.x !== b.x || o.y !== b.y || o.width !== b.width || o.height !== b.height) { w.setBounds(b); e.last = b; }
-    if (!w.isVisible() && w.webContents && !w.webContents.isLoading()) { w.showInactive(); toDesk(w); }
-  }
-  if (!ents.size) { clearInterval(entTimer); entTimer = 0; }
+// rectangles des fenêtres du jeu : le calque n'y dessine rien (évite les doublons en fond transparent)
+let rectsLast = '', rectsTick = 0;
+function sendRects(force) {
+  if (++rectsTick % 20 === 0) force = true;   // renvoi périodique : un calque rechargé les reçoit aussi
+  if (!overlays.size) return;
+  const r = allWindows().filter(w => w.isVisible()).map(w => w.getBounds());
+  const msg = JSON.stringify(r);
+  if (!force && msg === rectsLast) return;
+  rectsLast = msg;
+  liveOverlays().forEach(w => w.webContents.send('vd', 'rects', r));
 }
 
 // ---------- Secousse de la fenêtre du vaisseau ----------
@@ -266,6 +221,13 @@ function shakeShip(a, d) {
 }
 
 ipcMain.on('vd', (e, ch, data) => {
+  // survol d'un objet du calque : il capte alors la souris pour qu'on puisse cliquer dessus
+  const ov = liveOverlays().find(w => w.webContents === e.sender);
+  if (ov) {
+    if (ch === 'mouse') ov.setIgnoreMouseEvents(!data, { forward: true });
+    if (ch === 'rects') sendRects(true);   // le calque vient de démarrer
+    return;
+  }
   // poignées de redimensionnement dessinées par le jeu (vaisseau et caméras)
   if (ch === 'resize' && data) {
     const w = BrowserWindow.fromWebContents(e.sender);
@@ -275,7 +237,7 @@ ipcMain.on('vd', (e, ch, data) => {
     return;
   }
   if (!ship || ship.isDestroyed() || e.sender !== ship.webContents) return;   // seule la fenêtre du vaisseau commande le reste
-  if (ch === 'ents') syncEnts(data);
+  if (ch === 'overlay') { overlayOn = !!data; syncOverlays(); }
   if (ch === 'shake' && data) shakeShip(data.a, data.d);
   if (ch === 'clear') {
     savePrefs({ ...loadPrefs(), clear: !!data });
@@ -355,15 +317,16 @@ app.whenReady().then(() => {
   tray.on('click', () => allWindows().forEach(w => { w.showInactive(); toDesk(w); }));
 
   // longue durée : écrans branchés/débranchés, sortie de veille, redémarrage de l'Explorateur
-  screen.on('display-removed', rescueWindows);
-  screen.on('display-metrics-changed', rescueWindows);
-  setTimeout(refillPool, 3000);
+  screen.on('display-removed', () => { rescueWindows(); syncOverlays(); });
+  screen.on('display-added', syncOverlays);
+  screen.on('display-metrics-changed', () => { rescueWindows(); syncOverlays(); });
+  setInterval(() => sendRects(false), 50);
   powerMonitor.on('resume', () => setTimeout(() => { rescueWindows(); allWindows().forEach(toDesk); }, 2000));
   setInterval(() => allWindows().forEach(toDesk), 5000);
 
   // test de bout en bout : VD_MAINJS=<fichier> est un scénario exécuté dans ce processus (voir desktop/test/)
   if (process.env.VD_MAINJS) setTimeout(() => {
-    try { require(path.resolve(process.env.VD_MAINJS))({ app, screen, BrowserWindow, ship: () => ship, plan: () => plan, views, ents, entPool }); }
+    try { require(path.resolve(process.env.VD_MAINJS))({ app, screen, BrowserWindow, ship: () => ship, plan: () => plan, views, overlays }); }
     catch (e) { console.error('Scénario :', e); app.quit(); }
   }, 1000);
   // débogage : VD_EVAL=<js> exécuté dans la fenêtre du vaisseau, puis VD_SHOT=<dossier> capture chaque fenêtre
@@ -371,7 +334,7 @@ app.whenReady().then(() => {
     if (process.env.VD_EVAL) console.log('EVAL', await ship.webContents.executeJavaScript(process.env.VD_EVAL));
     await new Promise(r => setTimeout(r, +(process.env.VD_WAIT || 0)));
     if (process.env.VD_EVAL2) console.log('EVAL2', await ship.webContents.executeJavaScript(process.env.VD_EVAL2));
-    const all = [ship, ...(plan ? [plan] : []), ...views, ...entWins()];
+    const all = [ship, ...(plan ? [plan] : []), ...views, ...liveOverlays()];
     for (const [i, w] of all.entries()) {
       const img = await w.webContents.capturePage();
       fs.writeFileSync(path.join(process.env.VD_SHOT, `win${i}.png`), img.toPNG());
